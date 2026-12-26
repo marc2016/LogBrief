@@ -104,6 +104,8 @@ const schema = z
       max_series: z.int().min(1).max(100_000).default(500),
     }),
     queries: z.array(query).min(1),
+    // How fields are called in the report, such as src: Source.
+    field_names: z.record(field, text).default({}),
     schedule: z
       .strictObject({
         time: z

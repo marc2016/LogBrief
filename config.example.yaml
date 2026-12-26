@@ -34,6 +34,11 @@ queries:
       - by: [host, client]
         new: ignore
 
+# How the fields are called in the report.
+field_names:
+  component: Komponente
+  client: Client
+
 schedule:
   time: '07:00'
   period: 24h
