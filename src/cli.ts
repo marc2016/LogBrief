@@ -2,23 +2,45 @@
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { ConfigError, loadConfig } from './config.ts';
+import { createLoki } from './loki.ts';
+import { renderText, reportTitle } from './report.ts';
+import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
+import { isAlive, serve } from './serve.ts';
 
 const usage = `Usage: logbrief <command> [options]
 
 Commands:
+  serve      Stay running and report at the configured time
+  run        Make and send a report now
   check      Check the configuration and the secrets, then stop
+  health     Tell whether serve is running well, for the health check of the container
 
 Options:
   -c, --config <file>  Configuration (default: LOGBRIEF_CONFIG or config.yaml)
+      --dry-run        With run: show the report, but send and save nothing
   -h, --help           Show this help
   -v, --version        Show the version
 `;
 
-function main(): number {
+const log = (message: string) => console.log(`${new Date().toISOString()} ${message}`);
+const now = () => Math.floor(Date.now() / 1_000);
+
+/** A run that reports even its own unexpected failure. */
+async function run(options: RunOptions): Promise<RunResult> {
+  try {
+    return await runOnce(options);
+  } catch (error) {
+    log(`The run failed: ${(error as Error).stack}`);
+    return reportFailure(options, error);
+  }
+}
+
+async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       config: { type: 'string', short: 'c' },
+      'dry-run': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -27,19 +49,44 @@ function main(): number {
     console.log(packageJson.version);
     return 0;
   }
-  const command = positionals[0];
-  if (values.help || command !== 'check' || positionals.length > 1) {
+  const command = positionals[0] ?? '';
+  if (
+    values.help ||
+    positionals.length !== 1 ||
+    !['serve', 'run', 'check', 'health'].includes(command)
+  ) {
     (values.help ? console.log : console.error)(usage);
     return values.help ? 0 : 2;
   }
+  if (command === 'health') return isAlive() ? 0 : 1;
+
   const path = values.config ?? process.env.LOGBRIEF_CONFIG ?? 'config.yaml';
-  const { config } = loadConfig(path, process.env);
-  console.log(`${path} is fine: ${config.queries.map((query) => query.name).join(', ')}`);
+  const { config, secrets } = loadConfig(path, process.env);
+  const options = { config, secrets, loki: createLoki(config.source, secrets.loki), log };
+  if (command === 'check') {
+    console.log(`${path} is fine: ${config.queries.map((query) => query.name).join(', ')}`);
+    return 0;
+  }
+  if (command === 'run') {
+    const dryRun = values['dry-run'];
+    const { report, arrived } = await run({ ...options, now: now(), dryRun });
+    if (dryRun) console.log(`${reportTitle(report)}\n\n${renderText(report)}`);
+    return report.status === 'failed' || !(arrived || dryRun) ? 1 : 0;
+  }
+  const stop = new AbortController();
+  for (const signal of ['SIGTERM', 'SIGINT'] as const)
+    process.once(signal, () => {
+      log('Stopping');
+      stop.abort();
+      process.exit(0); // Also in the middle of a run; the next one makes up for it.
+    });
+  log(`LogBrief ${packageJson.version}`);
+  await serve({ config, log, signal: stop.signal, run: (at) => run({ ...options, now: at }) });
   return 0;
 }
 
 try {
-  process.exitCode = main();
+  process.exitCode = await main();
 } catch (error) {
   if (error instanceof ConfigError) {
     console.error('The configuration has problems:');

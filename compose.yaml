@@ -1,0 +1,20 @@
+# LogBrief alone, next to a Loki that already runs. Needs config.yaml and .env, see README.
+services:
+  logbrief:
+    build: .
+    image: logbrief
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - data:/data
+    # Nothing but /data can be written, and there are no privileges to gain.
+    read_only: true
+    tmpfs: ['/tmp:mode=1777']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 1g
+
+volumes:
+  data:

@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { loadState } from '../src/compare.ts';
+import { parseConfig, type Secrets } from '../src/config.ts';
+import { type Loki, LokiError, type Sample } from '../src/loki.ts';
+import { type RunOptions, runOnce } from '../src/run.ts';
+import { missedRun, serve } from '../src/serve.ts';
+import { listReports, saveReport } from '../src/storage.ts';
+import { answered, fakeClaude, fine, temporary } from './helpers.ts';
+
+const secrets: Secrets = {
+  claude: { variable: 'ANTHROPIC_API_KEY', value: 'k' },
+  loki: {},
+  ntfy: undefined,
+  smtp: undefined,
+  webhook: undefined,
+};
+const start = Date.UTC(2026, 0, 2, 6) / 1_000;
+const day = 86_400;
+
+/** A Loki that has these port forwardings and these blocked packets. */
+function lokiWith(ports: string[], blocked = 5): Loki {
+  return {
+    query: async (logql) => {
+      const samples = (rows: Record<string, number>, label: string): Sample[] =>
+        logql.startsWith('topk')
+          ? Object.entries(rows).map(([value, count]) => ({
+              labels: { [label]: value },
+              value: count,
+            }))
+          : [{ labels: {}, value: Object.values(rows).reduce((a, b) => a + b, 0) }];
+      if (logql.includes('FORWARDFW'))
+        return samples(Object.fromEntries(ports.map((port) => [port, 1])), 'dpt');
+      return samples(blocked ? { '203.0.113.7': blocked } : {}, 'src');
+    },
+  };
+}
+
+function setUp(more = '') {
+  const directory = temporary();
+  const config = parseConfig(`
+source: { url: 'http://loki:3100' }
+queries:
+  - { name: forwards, logql: '{job="fw"} |= "FORWARDFW"', labels: [dpt], count: [{ by: [dpt], new: alert }] }
+  - { name: blocked, logql: '{job="fw"} |= "DROP"', labels: [src], count: [{ by: [src] }] }
+storage: { directory: ${join(directory, 'data')} }
+delivery: { file: { directory: ${join(directory, 'sent')} } }
+${more}`);
+  const claude = fakeClaude(answered(fine));
+  const logged: string[] = [];
+  const options = (now: number, loki: Loki): RunOptions => ({
+    config,
+    secrets,
+    loki,
+    now,
+    log: (message) => logged.push(message),
+    claudeCommand: claude.command,
+    deliveryWaits: [],
+  });
+  return { directory, config, claude, logged, options };
+}
+
+test('from the first run to a new opening', async () => {
+  const { directory, claude, options, config } = setUp();
+  const first = await runOnce(options(start, lokiWith(['443'])));
+  assert.equal(first.report.status, 'ok');
+  assert.equal(first.arrived, true);
+
+  const second = await runOnce(options(start + day, lokiWith(['443', '22'])));
+  assert.equal(second.report.status, 'attention');
+  assert.deepEqual(
+    second.report.alerts.map(({ fields }) => fields),
+    [[['dpt', '22']]],
+  );
+  assert.match(
+    readFileSync(join(directory, 'sent', '2026-01-03_0600.txt'), 'utf8'),
+    /NEW: dpt\n! dpt 22/,
+  );
+  assert.deepEqual(listReports(config.storage.directory), ['2026-01-03_0600', '2026-01-02_0600']);
+  assert.ok(!claude.calls().some(({ input }) => input.includes('203.0.113.7')));
+
+  const third = await runOnce(options(start + 2 * day, lokiWith(['443', '22'])));
+  assert.equal(third.report.status, 'ok');
+});
+
+test('what could not be sent is new again in the next run', async () => {
+  const { directory, options, config } = setUp();
+  await runOnce(options(start, lokiWith(['443'])));
+  const blocked = join(directory, 'blocked');
+  writeFileSync(blocked, '');
+  const broken = options(start + day, lokiWith(['443', '22']));
+  broken.config = { ...config, delivery: { file: { directory: join(blocked, 'x') } } };
+  assert.equal((await runOnce(broken)).arrived, false);
+  const next = await runOnce(options(start + day + 900, lokiWith(['443', '22'])));
+  assert.equal(next.report.alerts.length, 1);
+});
+
+test('an empty Loki is reported and changes nothing that was remembered', async () => {
+  const { options, config } = setUp();
+  await runOnce(options(start, lokiWith(['443'])));
+  const before = loadState(join(config.storage.directory, 'state.json'));
+  const { report, arrived } = await runOnce(options(start + day, lokiWith([], 0)));
+  assert.equal(report.status, 'failed');
+  assert.equal(report.headline, 'No logs arrive');
+  assert.equal(arrived, true);
+  assert.deepEqual(loadState(join(config.storage.directory, 'state.json')), before);
+});
+
+test('one failing query leaves the others, all failing is a failure', async () => {
+  const { options } = setUp();
+  const good = lokiWith(['443']);
+  const partly: Loki = {
+    query: async (logql, time) => {
+      if (logql.includes('DROP')) throw new LokiError('too much');
+      return good.query(logql, time);
+    },
+  };
+  const { report } = await runOnce(options(start, partly));
+  assert.equal(report.status, 'attention');
+  assert.deepEqual(report.problems, ['"blocked" could not be queried: too much']);
+
+  const dead: Loki = { query: () => Promise.reject(new LokiError('Loki cannot be reached: x')) };
+  const failed = await runOnce(options(start + day, dead));
+  assert.equal(failed.report.status, 'failed');
+  assert.deepEqual(failed.report.problems, ['Loki cannot be reached: x']);
+});
+
+test('without lines for the heartbeat the other queries are not even asked', async () => {
+  const { options, config } = setUp();
+  config.source.heartbeat = '{job="fw"} |= "alive"';
+  const asked: string[] = [];
+  const loki: Loki = { query: async (logql) => (asked.push(logql), []) };
+  const { report } = await runOnce(options(start, loki));
+  assert.equal(report.headline, 'No logs arrive');
+  assert.equal(asked.length, 1);
+});
+
+test('a dry run leaves no trace', async () => {
+  const { directory, options } = setUp();
+  const { report } = await runOnce({ ...options(start, lokiWith(['443'])), dryRun: true });
+  assert.equal(report.status, 'ok');
+  assert.deepEqual(readdirSync(directory), []);
+});
+
+test('a failure to save does not stop the sending, and old reports go', async () => {
+  const { directory, options, config } = setUp('');
+  writeFileSync(join(directory, 'data'), 'a file in the way');
+  const result = runOnce(options(start, lokiWith(['443'])));
+  await assert.rejects(result, /EEXIST|ENOTDIR/, 'the state cannot be kept');
+  assert.ok(existsSync(join(directory, 'sent')), 'but the report was sent');
+
+  const other = setUp();
+  const { report } = await runOnce(other.options(start, lokiWith([])));
+  saveReport(other.config.storage.directory, { ...report, created: start - 100 * day });
+  assert.equal(listReports(other.config.storage.directory).length, 2);
+  await runOnce(other.options(start + 60, lokiWith([])));
+  assert.deepEqual(listReports(other.config.storage.directory), [
+    '2026-01-02_0601',
+    '2026-01-02_0600',
+  ]);
+  assert.ok(config);
+});
+
+test('serving runs on time, makes up for a missed run and repeats what was not sent', async () => {
+  const { config, options } = setUp();
+  let time = start + 3_600;
+  assert.equal(missedRun(config, time), false, 'nothing was missed before the first run');
+  await runOnce(options(start, lokiWith(['443'])));
+
+  const { report } = await runOnce({ ...options(start, lokiWith([])), dryRun: true });
+  const ran: number[] = [];
+  const stop = new AbortController();
+  const answers = [true, false, true];
+  time = start + 2 * day; // 06:00, and the time in the configuration is 07:00 UTC.
+  await serve({
+    config,
+    signal: stop.signal,
+    log: () => {},
+    clock: () => time,
+    wait: async (milliseconds) => {
+      time += milliseconds / 1_000;
+    },
+    run: async (now) => {
+      ran.push(now);
+      if (ran.length === 3) stop.abort();
+      return { report, arrived: answers[ran.length - 1]! };
+    },
+  });
+  assert.deepEqual(ran, [start + 2 * day, start + 2 * day + 3_600, start + 2 * day + 3_600 + 900]);
+});

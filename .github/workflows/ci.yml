@@ -55,3 +55,13 @@ jobs:
         run: npm test
         env:
           LOKI_TEST_URL: http://localhost:3100
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: docker build -t logbrief .
+      - name: Check from the outside
+        run: scripts/smoke-test.sh logbrief
