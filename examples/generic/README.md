@@ -2,14 +2,9 @@
 
 A start for logs that are already in Loki, here those of a Linux server.
 
-`./install.sh` in the main folder offers it under _Only LogBrief_, _Others_. By hand:
-
-```bash
-cp examples/generic/config.example.yaml config.yaml
-cp .env.example .env
-```
-
-Then go on with [Getting started](../../README.md#getting-started). To write your own query:
+[The install script](../../README.md#getting-started) offers it under _Only LogBrief_, _Others_.
+By hand, follow [the steps there](../../README.md#by-hand) and take the
+[`config.example.yaml`](config.example.yaml) of this folder as `config.yaml`. To write your own query:
 
 1. Find the lines in Grafana under _Explore_, for example `{job="web"} |= "error"`. That is
    `logql`.

@@ -10,7 +10,7 @@ IPFire ──syslog──▶ Alloy ──▶ Loki ──▶ LogBrief ──▶ n
 
 ## Setting it up
 
-The easy way is `./install.sh` in the main folder: choose _Everything for IPFire_, then go on
+The easy way is [the install script](../../README.md#getting-started): choose _Everything for IPFire_, then go on
 with step 4. By hand:
 
 1. On a machine in the home network with Docker:
@@ -25,7 +25,7 @@ with step 4. By hand:
 2. Fill in `.env`: the token from `claude setup-token`, an ntfy topic that cannot be guessed,
    and `GRAFANA_PASSWORD`. To open the web interface and Grafana from other devices, set
    `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password.
-3. Start it: `docker compose up -d --build`
+3. Start it: `docker compose up -d`
 4. In IPFire under _Logs → Log Settings_, switch on remote logging, with the address of the
    machine and UDP.
 5. In IPFire, switch on logging for every firewall rule that lets something in from the
