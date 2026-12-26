@@ -47,6 +47,20 @@ You need Docker, a Loki with logs in it, and a Claude subscription or an API key
 ```bash
 git clone https://github.com/marc2016/LogBrief.git
 cd LogBrief
+./install.sh
+```
+
+The script asks for everything in a menu, in German or English, writes `.env` and
+`config.yaml`, and builds and starts LogBrief with Docker Compose. It sets up either everything
+for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs.
+If Docker is missing on Linux, it offers to install it. Run it again to see a trial report, to
+change settings or to update.
+
+You need a token from `claude setup-token`, made on a machine with Claude Code, or an API key.
+
+### By hand
+
+```bash
 cp config.example.yaml config.yaml
 cp .env.example .env
 ```

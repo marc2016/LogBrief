@@ -10,6 +10,9 @@ IPFire ──syslog──▶ Alloy ──▶ Loki ──▶ LogBrief ──▶ n
 
 ## Setting it up
 
+The easy way is `./install.sh` in the main folder: choose _Everything for IPFire_, then go on
+with step 4. By hand:
+
 1. On a machine in the home network with Docker:
 
    ```bash

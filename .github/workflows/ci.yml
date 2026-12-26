@@ -34,6 +34,8 @@ jobs:
         run: npm test
       - name: Test the issue scripts
         run: scripts/sync-issue-status.test.sh
+      - name: Test the install script
+        run: scripts/install.test.sh
 
   loki:
     name: Tests with a real Loki
