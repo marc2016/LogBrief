@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Checks the image from the outside: scripts/smoke-test.sh <image>
+set -euo pipefail
+image="$1"
+work="$(mktemp -d)"
+name="logbrief-smoke-$$"
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+chmod 755 "$work"
+cat > "$work/config.yaml" <<'YAML'
+source: { url: 'http://127.0.0.1:59999' }
+queries:
+  - { name: all, logql: '{job="x"}' }
+YAML
+chmod 644 "$work/config.yaml"
+options=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges
+  -v "$work/config.yaml:/config/config.yaml:ro" -e NTFY_TOPIC=x -e ANTHROPIC_API_KEY=x)
+
+echo "- does not run as root"
+[ "$(docker run --rm --entrypoint id "$image" -u)" = 1000 ]
+echo "- has Claude Code"
+docker run --rm "${options[@]}" -e HOME=/tmp --entrypoint claude "$image" --version
+echo "- accepts the configuration"
+docker run --rm "${options[@]}" "$image" check
+echo "- names missing secrets"
+if output="$(docker run --rm -v "$work/config.yaml:/config/config.yaml:ro" "$image" check 2>&1)"; then
+  echo "error: no complaint"; exit 1
+fi
+grep -q 'NTFY_TOPIC is missing' <<<"$output"
+echo "- says that Loki cannot be reached"
+output="$(docker run --rm "${options[@]}" "$image" run --dry-run || true)"
+grep -q 'Loki cannot be reached' <<<"$output"
+echo "- serves, is healthy and stops at once"
+docker run -d --name "$name" "${options[@]}" "$image" >/dev/null
+sleep 3
+docker exec "$name" logbrief health
+docker logs "$name" | grep 'Next run'
+timeout 5 docker stop "$name" >/dev/null
+[ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0 ]
+echo "The image works."

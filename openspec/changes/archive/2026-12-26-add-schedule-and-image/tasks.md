@@ -1,0 +1,4 @@
+- [x] 1.1 One run from Loki to the delivered report, with tests
+- [x] 1.2 Daily schedule with missed and repeated runs, with tests
+- [x] 1.3 Messages for an empty Loki, failed queries and Claude, with tests
+- [x] 1.4 Image, `compose.yaml` and a check of the image in CI

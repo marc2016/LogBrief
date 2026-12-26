@@ -37,6 +37,7 @@ const en = {
   noFields: (title: string) =>
     `"${title}": no line has the fields asked for. Does the expression under parse fit?`,
   stateLost: 'The last run could not be read, so nothing can be marked as new this time.',
+  notSaved: (reason: string) => `The report could not be saved: ${reason}`,
   emptyHeadline: 'No logs arrive',
   empty: 'Loki answers, but has no lines for the period. Is the sender of the logs still running?',
   failedHeadline: 'The logs could not be read',
@@ -77,6 +78,7 @@ const de: Texts = {
     `„${title}“: Keine Zeile hat die gesuchten Felder. Passt der Ausdruck unter parse?`,
   stateLost:
     'Der letzte Lauf war nicht lesbar, deshalb kann diesmal nichts als neu markiert werden.',
+  notSaved: (reason) => `Der Bericht konnte nicht gespeichert werden: ${reason}`,
   emptyHeadline: 'Es kommen keine Logs an',
   empty:
     'Loki antwortet, hat für den Zeitraum aber keine Zeilen. Läuft der Absender der Logs noch?',
