@@ -35,11 +35,55 @@ export function missedRun(config: Config, now: number): boolean {
   return ends.length > 0 && Math.max(...ends) < lastRun(now, time, timezone);
 }
 
+/** At most one run a minute: reports are named by the minute. */
+const shortestPause = 60;
+
+/** Lets others ask for a run, and tells them whether one is being made. */
+export class Runs {
+  #wake = new AbortController();
+  #running = false;
+  #started = -Infinity;
+
+  /** Asks for a run at once. False if there already is one, or was a moment ago. */
+  request(now: number): boolean {
+    if (this.busy || now - this.#started < shortestPause) return false;
+    this.#wake.abort();
+    return true;
+  }
+
+  /** Whether a run is being made or about to start. */
+  get busy(): boolean {
+    return this.#running || this.requested;
+  }
+
+  get requested(): boolean {
+    return this.#wake.signal.aborted;
+  }
+
+  /** Aborted as soon as somebody asks for a run. */
+  get signal(): AbortSignal {
+    return this.#wake.signal;
+  }
+
+  async make<T>(now: number, run: (now: number) => Promise<T>): Promise<T> {
+    this.#running = true;
+    this.#started = now;
+    this.#wake = new AbortController();
+    try {
+      return await run(now);
+    } finally {
+      this.#running = false;
+    }
+  }
+}
+
 export interface ServeOptions {
   config: Config;
   run: (now: number) => Promise<RunResult>;
   /** Called every `watch.every` seconds between the runs. */
   check?: (now: number) => Promise<void>;
+  /** Where others ask for runs outside the schedule. */
+  runs?: Runs;
   log: (message: string) => void;
   signal: AbortSignal;
   /** Replaced in the tests. */
@@ -52,6 +96,7 @@ const retries = 3;
 
 export async function serve(options: ServeOptions): Promise<void> {
   const { config, run, check, log, signal } = options;
+  const runs = options.runs ?? new Runs();
   const clock = options.clock ?? (() => Math.floor(Date.now() / 1_000));
   const wait =
     options.wait ??
@@ -83,14 +128,20 @@ export async function serve(options: ServeOptions): Promise<void> {
       }
     }
     const left = due - clock();
-    if (left > 0) {
+    if (left > 0 && !runs.requested) {
       // Short steps, because timers stand still while a machine sleeps.
-      await wait(Math.min(left, Math.max(nextCheck - clock(), 0), 30) * 1_000, signal);
+      const pause = Math.min(left, Math.max(nextCheck - clock(), 0), 30);
+      await wait(pause * 1_000, AbortSignal.any([signal, runs.signal]));
       continue;
     }
-    const { arrived, report } = await run(clock());
+    const onlyAsked = left > 0;
+    if (onlyAsked) log('A report was asked for');
+    const { arrived, report } = await runs.make(clock(), run);
     log(`Run finished: ${report.status}`);
-    if (!arrived && failed < retries) {
+    // The schedule stays, but a report that arrived makes a pending repetition needless.
+    if (onlyAsked && !(arrived && failed > 0)) {
+      if (!arrived) log('Nothing could be sent');
+    } else if (!arrived && failed < retries) {
       failed++;
       due = clock() + retryAfter;
       log(`Nothing could be sent, trying again at ${show(due)}`);

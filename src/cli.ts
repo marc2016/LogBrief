@@ -8,7 +8,7 @@ import { channelsOf } from './delivery.ts';
 import { createLoki } from './loki.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
-import { isAlive, serve } from './serve.ts';
+import { isAlive, Runs, serve } from './serve.ts';
 import { createLogWatch } from './watch.ts';
 import { startWeb } from './web.ts';
 
@@ -92,11 +92,12 @@ async function main(): Promise<number> {
       process.exit(0); // Also in the middle of a run; the next one makes up for it.
     });
   log(`LogBrief ${packageJson.version}`);
+  const runs = new Runs();
   log(delivery);
   if (config.web) {
     // Without repetition: somebody is waiting for the page.
     const loki = createLoki(config.source, secrets.loki, []);
-    await startWeb({ config, password: secrets.web?.password, loki }, config.web.port);
+    await startWeb({ config, password: secrets.web?.password, loki, runs }, config.web.port);
     log(`Web interface on port ${config.web.port}${secrets.web ? '' : ', without a password'}`);
   }
   // Ahead of the first report. If it fails, the next run tries again and reports it.
@@ -108,6 +109,7 @@ async function main(): Promise<number> {
   const watchAlerts = createAlertWatch(watched);
   await serve({
     config,
+    runs,
     log,
     signal: stop.signal,
     run: (at) => run({ ...options, now: at }),

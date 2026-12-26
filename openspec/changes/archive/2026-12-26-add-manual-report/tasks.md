@@ -1,0 +1,3 @@
+- [x] 1.1 Requested runs in the loop, with tests
+- [x] 1.2 Button, token and progress in the web interface, with tests
+- [x] 1.3 README
