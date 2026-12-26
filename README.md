@@ -51,25 +51,35 @@ is not asked for that; the next daily report has it again, with the rating.
 You need Docker, a Loki with logs in it, and a Claude subscription or an API key.
 
 ```bash
-git clone https://github.com/marc2016/LogBrief.git
-cd LogBrief
-./install.sh
+mkdir logbrief && cd logbrief
+curl -fsSLO https://raw.githubusercontent.com/marc2016/LogBrief/main/install.sh
+bash install.sh
 ```
 
 The script asks for everything in a menu, in German or English, writes `.env` and
-`config.yaml`, and builds and starts LogBrief with Docker Compose. It sets up either everything
+`config.yaml`, and starts LogBrief with Docker Compose. It sets up either everything
 for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs.
 If Docker is missing on Linux, it offers to install it. Run it again to see a trial report, to
 change settings or to update.
 
 You need a token from `claude setup-token`, made on a machine with Claude Code, or an API key.
 
+The image is `ghcr.io/marc2016/logbrief`, for amd64 and arm64. `latest` is the newest version;
+every version also has the full ID of its commit as a tag, to go back to it. Claude Code may
+not be passed on, so it is not in the image: at the first start LogBrief downloads it (about
+320 MB unpacked) from Anthropic's npm package, compares its checksum and keeps it in `/data`.
+
 ### By hand
 
 ```bash
-cp config.example.yaml config.yaml
-cp .env.example .env
+mkdir logbrief && cd logbrief
+from=https://raw.githubusercontent.com/marc2016/LogBrief/main
+curl -fsSL $from/compose.yaml -o compose.yaml
+curl -fsSL $from/config.example.yaml -o config.yaml
+curl -fsSL $from/.env.example -o .env && chmod 600 .env
 ```
+
+For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
 
 1. Create a token with `claude setup-token` on a machine with Claude Code and put it into
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
@@ -80,13 +90,13 @@ cp .env.example .env
 4. Check it, try it and start it:
 
    ```bash
-   docker compose build
    docker compose run --rm logbrief check
    docker compose run --rm logbrief run --dry-run   # shows the report, sends nothing
    docker compose up -d
    ```
 
 `docker compose exec logbrief logbrief run` makes and sends a report at once.
+`docker compose pull && docker compose up -d` updates.
 
 ## Configuration
 
@@ -132,7 +142,7 @@ the internet.
   runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
   cannot open connections. If you want to enforce it, allow the container only Loki, your
-  delivery and `api.anthropic.com` in your firewall.
+  delivery, `api.anthropic.com` and, to get Claude Code, `registry.npmjs.org` in your firewall.
 - Only IP addresses are replaced. Host and user names go to Claude if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
@@ -148,5 +158,8 @@ npm run check                                       # formatting, types and test
 LOKI_TEST_URL=http://localhost:3100 npm test        # also against a real Loki
 docker build -t logbrief . && scripts/smoke-test.sh logbrief
 ```
+
+With `docker build -t ghcr.io/marc2016/logbrief .`, Docker Compose uses your own image. CI
+publishes the image after every push to `main`.
 
 How work is organised is in [AGENTS.md](AGENTS.md).

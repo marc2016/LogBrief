@@ -41,8 +41,7 @@ services:
       - grafana:/var/lib/grafana
 
   logbrief:
-    build: ../..
-    image: logbrief
+    image: ghcr.io/marc2016/logbrief
     restart: unless-stopped
     depends_on: [loki]
     init: true
