@@ -1,0 +1,4 @@
+- [x] 1.1 Find new values between the daily runs, with tests
+- [ ] 1.2 Send each value once and lose none, with tests
+- [ ] 1.3 Run it with the checks during the day, with a switch in the configuration
+- [ ] 1.4 README and examples
