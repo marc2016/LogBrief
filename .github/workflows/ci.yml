@@ -34,3 +34,24 @@ jobs:
         run: npm test
       - name: Test the issue scripts
         run: scripts/sync-issue-status.test.sh
+
+  loki:
+    name: Tests with a real Loki
+    runs-on: ubuntu-latest
+    services:
+      loki:
+        image: grafana/loki:3.7.11
+        ports: ['3100:3100']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Wait for Loki
+        run: timeout 90 sh -c 'until curl -sf localhost:3100/ready; do sleep 2; done'
+      - name: Test
+        run: npm test
+        env:
+          LOKI_TEST_URL: http://localhost:3100
