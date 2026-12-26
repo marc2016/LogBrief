@@ -1,0 +1,2 @@
+- [x] 1.1 ntfy, webhook and file, with tests against a local server
+- [x] 1.2 Email, with a test against a small SMTP server
