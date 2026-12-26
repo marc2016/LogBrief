@@ -1,4 +1,5 @@
 // One run from Loki to the delivered report.
+import { claudeCode } from './claude-code.ts';
 import { ClaudeError, type Rating, rate } from './claude.ts';
 import { compare, emptyState, loadState, nextWindow, remember, saveState } from './compare.ts';
 import type { Config, Secrets } from './config.ts';
@@ -138,7 +139,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),
-        ...(options.claudeCommand ? { command: options.claudeCommand } : {}),
+        command: options.claudeCommand ?? (await claudeCode(config.storage.directory, log)),
       });
     } catch (error) {
       if (!(error instanceof ClaudeError)) throw error;

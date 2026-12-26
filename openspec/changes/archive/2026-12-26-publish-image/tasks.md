@@ -1,0 +1,5 @@
+- [x] 1.1 Download, check and keep Claude Code, with tests
+- [x] 1.2 Image without Claude Code, checked from the outside
+- [x] 1.3 Publish for amd64 and arm64 from `main`
+- [x] 1.4 Compose files and `install.sh` without the repository, with tests
+- [x] 1.5 READMEs
