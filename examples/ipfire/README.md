@@ -1,0 +1,56 @@
+# IPFire
+
+From the syslog of an [IPFire](https://www.ipfire.org) firewall to the morning report: Alloy
+takes the logs, Loki keeps them for 31 days, Grafana shows them, LogBrief reports.
+
+```
+IPFire ──syslog──▶ Alloy ──▶ Loki ──▶ LogBrief ──▶ ntfy, web interface
+                               └────▶ Grafana
+```
+
+## Setting it up
+
+1. On a machine in the home network with Docker:
+
+   ```bash
+   git clone https://github.com/marc2016/LogBrief.git
+   cd LogBrief/examples/ipfire
+   cp config.example.yaml config.yaml
+   cp .env.example .env
+   ```
+
+2. Fill in `.env`: the token from `claude setup-token`, an ntfy topic that cannot be guessed,
+   and `GRAFANA_PASSWORD`. To open the web interface and Grafana from other devices, set
+   `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password.
+3. Start it: `docker compose up -d --build`
+4. In IPFire under _Logs → Log Settings_, switch on remote logging, with the address of the
+   machine and UDP.
+5. In IPFire, switch on logging for every firewall rule that lets something in from the
+   outside. **A rule without logging is invisible for LogBrief.**
+6. After a few minutes, see whether it works, without sending anything:
+
+   ```bash
+   docker compose run --rm logbrief run --dry-run
+   ```
+
+The first report lists all openings that were used so far. From then on, every new one is at
+the top.
+
+## Good to know
+
+- **An opening shows only when somebody uses it.** LogBrief reads logs, not the rules of the
+  firewall. A new port forwarding is reported after the first connection from the outside,
+  which on the internet rarely takes long.
+- IPFire logs a forwarded connection twice, as `DNAT` and as `FORWARDFW`. Only `FORWARDFW` is
+  counted. Blocked is what has `DROP`, `REJECT` or `BLKLST`.
+- IPFire sends its lines without date and host name. That is why Alloy takes them with the
+  `raw` format, which needs `--stability.level=experimental`.
+- Loki allows 500 different values per query by default, far too few for addresses.
+  `loki.yaml` raises `max_query_series`, and `max_series` in `config.yaml` has to stay below.
+- The syslog port accepts lines from everybody who can reach it. Set `SYSLOG_BIND` to the
+  address in the home network, and do not forward the port.
+
+| Address                 | What                                            |
+| ----------------------- | ----------------------------------------------- |
+| `http://<machine>:8080` | LogBrief: the last report, older ones, the logs |
+| `http://<machine>:3000` | Grafana: dashboard _IPFire_, user `admin`       |

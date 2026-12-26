@@ -1,0 +1,28 @@
+// Takes the syslog of IPFire and hands it on to Loki.
+
+loki.source.syslog "ipfire" {
+  listener {
+    address  = "0.0.0.0:1514"
+    protocol = "udp"
+    // IPFire sends neither date nor host name, so none of the syslog formats fits. The raw
+    // format takes the line as it is and needs --stability.level=experimental.
+    syslog_format = "raw"
+    labels        = { job = "ipfire" }
+  }
+  forward_to = [loki.process.ipfire.receiver]
+}
+
+loki.process "ipfire" {
+  // The number in angle brackets at the start is only the priority.
+  stage.replace {
+    expression = "^(<[0-9]+>)"
+    replace    = ""
+  }
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

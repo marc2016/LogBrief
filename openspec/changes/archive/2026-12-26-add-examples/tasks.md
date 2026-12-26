@@ -1,0 +1,4 @@
+- [x] 1.1 IPFire example with Loki, Alloy, Grafana and LogBrief
+- [x] 1.2 Tried out with made-up syslog lines by UDP, more than 5,000 on one day
+- [x] 1.3 Generic example
+- [x] 1.4 README

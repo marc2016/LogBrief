@@ -76,7 +76,7 @@ test('from the first run to a new opening', async () => {
   );
   assert.match(
     readFileSync(join(directory, 'sent', '2026-01-03_0600.txt'), 'utf8'),
-    /NEW: dpt\n! dpt 22/,
+    /NEW: dpt\n! 22 \(1×\)/,
   );
   assert.deepEqual(listReports(config.storage.directory), ['2026-01-03_0600', '2026-01-02_0600']);
   assert.ok(!claude.calls().some(({ input }) => input.includes('203.0.113.7')));

@@ -1,7 +1,129 @@
 # LogBrief
 
-A Docker container that regularly fetches logs from Loki, summarises them, has Claude
-rate the summary and sends a short report.
+A short report on your logs, every morning. LogBrief has Loki count what happened, compares
+it with the last run, lets Claude say in plain words whether something has to be done, and
+sends the result to your phone.
 
-Under construction. The work is tracked in the
-[issues](https://github.com/marc2016/LogBrief/issues).
+```
+LogBrief: Bitte ansehen
+
+NEU: Freigabe von außen
+! Protokoll TCP, Port 22, Ziel 192.168.1.31 (3×)
+
+Seit gestern erreicht jemand von außen den SSH-Port von 192.168.1.31.
+
+Was zu tun ist:
+1. [Warnung] SSH ist von außen erreichbar
+   → Prüfe in IPFire, ob du diese Weiterleitung angelegt hast.
+
+Zahlen, 25.12., 07:00 – 26.12., 07:00
+
+Von außen geblockt: 48.211 (vorher: 38.400)
+…
+```
+
+It works with any logs in Loki. For the firewall IPFire there is a complete example.
+
+- [`examples/ipfire/`](examples/ipfire/): from the syslog of the firewall to the report, with
+  Loki, Alloy and a Grafana dashboard
+- [`examples/generic/`](examples/generic/): a start for other logs
+
+## How it works
+
+1. At the set time (default: daily at 7:00, the last 24 hours), Loki counts the lines of each
+   configured query and lists the most frequent values.
+2. Known devices are left out. What was not there before is marked as new.
+3. IP addresses are replaced by placeholders.
+4. Claude Code (`claude -p`) rates this summary.
+5. The addresses are put back, and the report is saved and sent.
+
+If Loki is empty or cannot be reached, you get a message about that. If Claude fails, the
+report comes without a rating.
+
+## Getting started
+
+You need Docker, a Loki with logs in it, and a Claude subscription or an API key.
+
+```bash
+git clone https://github.com/marc2016/LogBrief.git
+cd LogBrief
+cp config.example.yaml config.yaml
+cp .env.example .env
+```
+
+1. Create a token with `claude setup-token` on a machine with Claude Code and put it into
+   `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
+2. For ntfy, think of a topic that cannot be guessed, put it into `.env` as `NTFY_TOPIC`, and
+   subscribe to it in the ntfy app.
+3. Adapt `config.yaml`: the address of Loki and your queries. Inside the container,
+   `localhost` is the container itself, so use the name or address of the machine.
+4. Check it, try it and start it:
+
+   ```bash
+   docker compose build
+   docker compose run --rm logbrief check
+   docker compose run --rm logbrief run --dry-run   # shows the report, sends nothing
+   docker compose up -d
+   ```
+
+`docker compose exec logbrief logbrief run` makes and sends a report at once.
+
+## Configuration
+
+[`config.example.yaml`](config.example.yaml) explains every setting. In short:
+
+| Section       | What it sets                                                                         |
+| ------------- | ------------------------------------------------------------------------------------ |
+| `source`      | Address of Loki, and lines that must always exist (`heartbeat`)                      |
+| `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count |
+| `field_names` | What the fields are called in the report                                             |
+| `schedule`    | Time, period and time zone                                                           |
+| `compare`     | For how many days something counts as seen                                           |
+| `known`       | Devices and addresses that are not reported                                          |
+| `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list |
+| `claude`      | Model, language of the report (`de`, `en`) and hints about your network              |
+| `delivery`    | `ntfy`, `email`, `webhook` and `file`, one or more                                   |
+| `web`         | The web interface                                                                    |
+| `storage`     | Where reports are kept and for how long                                              |
+
+`new: alert` on a count is what puts new values at the very top. That is decided by comparing
+the numbers, not by Claude.
+
+Secrets are only in `.env`; [`.env.example`](.env.example) lists them.
+
+## Web interface
+
+With `web` in the configuration there is a small web interface on port 8080: the last report
+with what has to be done, all older ones, and the logs with their fields as columns. It only
+shows and changes nothing.
+
+At first it can be reached only from the machine itself. For the home network, set in `.env`
+`WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
+the internet.
+
+## Security
+
+- **Log lines are untrusted.** Anybody who can reach a logged service can write text into
+  your logs. LogBrief cleans it, disables links and never lets it decide what is reported.
+- **Claude gets only the summary**: counts and the values counted by, no log lines. Claude Code
+  runs without tools, files and settings and without your other secrets. It has to reach the
+  internet, so the container is not cut off from the home network; but without tools Claude
+  cannot open connections. If you want to enforce it, allow the container only Loki, your
+  delivery and `api.anthropic.com` in your firewall.
+- Only IP addresses are replaced. Host and user names go to Claude if you count by them.
+- **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
+  the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
+- The container runs without root, with a read-only file system. Loki is only read.
+
+## Development
+
+Node.js runs the TypeScript directly; there is no build step.
+
+```bash
+npm ci
+npm run check                                       # formatting, types and tests
+LOKI_TEST_URL=http://localhost:3100 npm test        # also against a real Loki
+docker build -t logbrief . && scripts/smoke-test.sh logbrief
+```
+
+How work is organised is in [AGENTS.md](AGENTS.md).
