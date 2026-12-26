@@ -17,6 +17,11 @@ LogBrief alone next to an existing Loki.
 - **WHEN** somebody runs the script in a fresh copy and answers its questions
 - **THEN** LogBrief accepts the written files and is started
 
+#### Scenario: Without delivery
+
+- **WHEN** somebody chooses that the report is not sent
+- **THEN** LogBrief is set up with the web interface alone
+
 #### Scenario: Stopped in the middle
 
 - **WHEN** the script is stopped before the last question

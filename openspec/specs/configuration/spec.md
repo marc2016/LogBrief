@@ -20,7 +20,7 @@ SHALL refuse unknown settings.
 #### Scenario: Only the necessary settings
 
 - **WHEN** the file names only the address of Loki and one query
-- **THEN** it runs daily at 07:00 over the last 24 hours, replaces all IP addresses and delivers by ntfy
+- **THEN** it runs daily at 07:00 over the last 24 hours, replaces all IP addresses and keeps the reports without sending them
 
 #### Scenario: Counting by a field that is not read
 
@@ -29,8 +29,8 @@ SHALL refuse unknown settings.
 
 ### Requirement: Secrets only from the environment
 
-LogBrief SHALL take tokens, passwords, the ntfy topic and the webhook address only from
-environment variables, and SHALL refuse them in the settings file.
+LogBrief SHALL take tokens, passwords, the Pushover user key, the ntfy topic and the webhook address
+only from environment variables, and SHALL refuse them in the settings file.
 
 #### Scenario: A secret in the settings file
 

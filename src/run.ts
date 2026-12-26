@@ -35,7 +35,7 @@ export interface RunOptions {
 
 export interface RunResult {
   report: Report;
-  /** At least one way of delivery worked. */
+  /** At least one way of delivery worked, or none is configured and the report was saved. */
   arrived: boolean;
 }
 
@@ -52,11 +52,13 @@ async function finish(options: RunOptions, report: Report): Promise<RunResult> {
   const { config, secrets, now, log } = options;
   if (options.dryRun) return { report, arrived: false };
   const { directory, keep_days: keepDays } = config.storage;
+  let saved = true;
   try {
     saveReport(directory, report);
     removeOldReports(directory, now, keepDays);
   } catch (error) {
     // Sending is more important than keeping.
+    saved = false;
     log(`The report could not be saved: ${messageOf(error)}`);
     report.problems.push(texts[report.language].notSaved(messageOf(error)));
   }
@@ -68,7 +70,8 @@ async function finish(options: RunOptions, report: Report): Promise<RunResult> {
   );
   for (const { channel, error } of delivered)
     log(error === undefined ? `Sent by ${channel}` : `Sending by ${channel} failed: ${error}`);
-  return { report, arrived: delivered.some(({ error }) => error === undefined) };
+  const arrived = delivered.length > 0 ? delivered.some(({ error }) => error === undefined) : saved;
+  return { report, arrived };
 }
 
 export async function runOnce(options: RunOptions): Promise<RunResult> {

@@ -2,7 +2,7 @@
 
 A short report on your logs, every morning. LogBrief has Loki count what happened, compares
 it with the last run, lets Claude say in plain words whether something has to be done, and
-sends the result to your phone.
+sends the result to your phone if you like.
 
 ```
 LogBrief: Bitte ansehen
@@ -35,7 +35,7 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
 2. Known devices are left out. What was not there before is marked as new.
 3. IP addresses are replaced by placeholders.
 4. Claude Code (`claude -p`) rates this summary.
-5. The addresses are put back, and the report is saved and sent.
+5. The addresses are put back, and the report is saved and, if you set that up, sent.
 
 If Loki is empty or cannot be reached, you get a message about that. If Claude fails, the
 report comes without a rating.
@@ -77,8 +77,11 @@ For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
 
 1. Create a token with `claude setup-token` on a machine with Claude Code and put it into
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
-2. For ntfy, think of a topic that cannot be guessed, put it into `.env` as `NTFY_TOPIC`, and
-   subscribe to it in the ntfy app.
+2. If you want the report sent to you, choose how under `delivery` in `config.yaml`. For
+   Pushover, [create an application](https://pushover.net/apps/build), put its token into `.env`
+   as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. For ntfy, think of a topic that
+   cannot be guessed, put it there as `NTFY_TOPIC` and subscribe to it in the ntfy app. Without
+   any, the reports are only in the web interface.
 3. Adapt `config.yaml`: the address of Loki and your queries. Inside the container,
    `localhost` is the container itself, so use the name or address of the machine.
 4. Check it, try it and start it:
@@ -106,7 +109,7 @@ For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
 | `known`       | Devices and addresses that are not reported                                          |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list |
 | `claude`      | Model, language of the report (`de`, `en`) and hints about your network              |
-| `delivery`    | `ntfy`, `email`, `webhook` and `file`, one or more                                   |
+| `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                      |
 | `web`         | The web interface                                                                    |
 | `storage`     | Where reports are kept and for how long                                              |
 
@@ -137,6 +140,7 @@ the internet.
 - Only IP addresses are replaced. Host and user names go to Claude if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
+  Pushover, too, gets the report as readable text.
 - The container runs without root, with a read-only file system. Loki is only read.
 
 ## Development
