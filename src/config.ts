@@ -175,6 +175,7 @@ const schema = z
         error: 'must name at least one of ntfy, email, webhook and file',
       })
       .default({ ntfy: { server: 'https://ntfy.sh' } }),
+    web: z.strictObject({ port: z.int().min(1).max(65_535).default(8_080) }).optional(),
     storage: z
       .strictObject({
         directory: text.default('/data'),
@@ -288,10 +289,15 @@ export function parseConfig(source: string): Config {
 
 export interface Secrets {
   claude: { variable: 'CLAUDE_CODE_OAUTH_TOKEN' | 'ANTHROPIC_API_KEY'; value: string } | undefined;
-  loki: { token?: string; username?: string; password?: string };
-  ntfy: { topic: string; token?: string } | undefined;
+  loki: {
+    token?: string | undefined;
+    username?: string | undefined;
+    password?: string | undefined;
+  };
+  ntfy: { topic: string; token?: string | undefined } | undefined;
   smtp: { username: string; password: string } | undefined;
-  webhook: { url: string; token?: string } | undefined;
+  webhook: { url: string; token?: string | undefined } | undefined;
+  web?: { password: string } | undefined;
 }
 
 /** Takes the secrets that the configuration needs from the environment. */
@@ -352,8 +358,10 @@ export function readSecrets(config: Config, env: NodeJS.ProcessEnv): Secrets {
     else webhook = { url, token: get('WEBHOOK_TOKEN') };
   }
 
+  const password = config.web ? get('WEB_PASSWORD') : undefined;
+
   if (problems.length > 0) throw new ConfigError(problems);
-  return { claude, loki, ntfy, smtp, webhook };
+  return { claude, loki, ntfy, smtp, webhook, web: password ? { password } : undefined };
 }
 
 /** Reads and checks the file, then the secrets that it needs. */

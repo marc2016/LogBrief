@@ -1,0 +1,52 @@
+# web-interface Specification
+
+## Purpose
+
+Looking at reports and logs in the browser.
+
+## Requirements
+
+### Requirement: The state at a glance
+
+The start page SHALL show the last report: whether all is fine or what has to be done, what
+is new, the rating by Claude, the numbers, and when the next report comes.
+
+#### Scenario: A quiet day
+
+- **WHEN** the last report has the status "all fine"
+- **THEN** the page says so and that nothing has to be done
+
+#### Scenario: Something new
+
+- **WHEN** the last report has a new opening
+- **THEN** it is shown above the numbers, together with the next step from the rating
+
+#### Scenario: No report yet
+
+- **WHEN** there has not been a run
+- **THEN** the page says when the first report comes
+
+### Requirement: Looking things up
+
+The web interface SHALL list all kept reports and show each of them, and SHALL show the
+newest lines of a query with their fields as columns, for a chosen period and search text.
+
+#### Scenario: Searching the logs
+
+- **WHEN** somebody searches a query for an address
+- **THEN** the newest lines that contain it are shown, the text being searched literally
+
+### Requirement: Safe to show
+
+The web interface SHALL NOT change anything, SHALL show texts from logs as text only, SHALL
+allow no scripts, and SHALL ask for the password if one is set.
+
+#### Scenario: HTML in a log line
+
+- **WHEN** a value contains a script element
+- **THEN** it is shown as text
+
+#### Scenario: Without the password
+
+- **WHEN** a password is set and a request does not have it
+- **THEN** nothing of the reports or logs is sent

@@ -10,6 +10,7 @@ cat > "$work/config.yaml" <<'YAML'
 source: { url: 'http://127.0.0.1:59999' }
 queries:
   - { name: all, logql: '{job="x"}' }
+web: {}
 YAML
 chmod 644 "$work/config.yaml"
 options=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges
@@ -34,6 +35,7 @@ docker run -d --name "$name" "${options[@]}" "$image" >/dev/null
 sleep 3
 docker exec "$name" logbrief health
 docker logs "$name" | grep 'Next run'
+docker exec "$name" node -e "fetch('http://127.0.0.1:8080/').then(async (r) => process.exit(r.ok && (await r.text()).includes('LogBrief') ? 0 : 1))"
 timeout 5 docker stop "$name" >/dev/null
 [ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0 ]
 echo "The image works."

@@ -23,13 +23,25 @@ export interface Loki {
   query(logql: string, time: number): Promise<Sample[]>;
 }
 
+export interface Line {
+  /** Seconds since 1970. */
+  time: number;
+  labels: Record<string, string>;
+  text: string;
+}
+
+export interface LokiLines {
+  /** The newest lines of a period, for looking at them. */
+  lines(logql: string, start: number, end: number, limit: number): Promise<Line[]>;
+}
+
 const waits = [2_000, 10_000];
 
 export function createLoki(
   source: Config['source'],
   secrets: Secrets['loki'],
   retryWaits: readonly number[] = waits,
-): Loki {
+): Loki & LokiLines {
   const headers: Record<string, string> = { accept: 'application/json' };
   if (source.tenant) headers['x-scope-orgid'] = source.tenant;
   if (secrets.token) headers.authorization = `Bearer ${secrets.token}`;
@@ -103,6 +115,28 @@ export function createLoki(
         labels: metric,
         value: Number(value[1]),
       }));
+    },
+
+    async lines(logql, start, end, limit) {
+      const answer = (await get('/loki/api/v1/query_range', {
+        query: logql,
+        start: String(start),
+        end: String(end),
+        limit: String(limit),
+        direction: 'backward',
+      })) as {
+        data?: {
+          resultType?: string;
+          result?: { stream: Record<string, string>; values: [string, string][] }[];
+        };
+      };
+      if (answer.data?.resultType !== 'streams' || !Array.isArray(answer.data.result))
+        throw new LokiError('Loki does not answer with lines; logql must be a plain log query');
+      return answer.data.result
+        .flatMap(({ stream, values }) =>
+          values.map(([time, text]) => ({ time: Number(time) / 1e9, labels: stream, text })),
+        )
+        .sort((a, b) => b.time - a.time);
     },
   };
 }

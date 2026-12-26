@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     init: true
     env_file: .env
+    ports: ['${WEB_BIND:-127.0.0.1}:8080:8080']
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - data:/data

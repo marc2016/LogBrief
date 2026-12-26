@@ -1,0 +1,3 @@
+- [x] 1.1 Pages for the last report, older reports and logs, with tests
+- [x] 1.2 Optional password, security headers and escaping, with tests
+- [x] 1.3 Looked at in light and dark, on a wide and a narrow screen
