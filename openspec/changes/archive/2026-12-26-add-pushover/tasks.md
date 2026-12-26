@@ -1,0 +1,4 @@
+- [x] 1.1 Setting, secrets and sending by Pushover, with tests
+- [x] 1.2 No delivery as a valid choice, with tests
+- [x] 1.3 Choices in `install.sh`, with tests
+- [x] 1.4 Examples, READMEs and the check of the image

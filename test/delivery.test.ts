@@ -72,6 +72,54 @@ test('ntfy gets title, text and priority', async (context) => {
   ]);
 });
 
+/** Answers in the place of Pushover, whose address is fixed. */
+function pushover(context: TestContext, ...statuses: number[]) {
+  const sent: { url: unknown; body: Record<string, unknown> }[] = [];
+  context.mock.method(globalThis, 'fetch', async (url: unknown, init: RequestInit) => {
+    sent.push({ url, body: JSON.parse(init.body as string) });
+    const status = statuses[sent.length - 1] ?? 200;
+    return new Response('{"errors":["token app-token of user-key is invalid"]}', { status });
+  });
+  return sent;
+}
+const withPushover = { ...none, pushover: { token: 'app-token', user: 'user-key' } };
+
+test('Pushover gets title, text and priority', async (context) => {
+  const sent = pushover(context);
+  assert.deepEqual(await deliver(report, { pushover: {} }, withPushover, []), [
+    { channel: 'pushover' },
+  ]);
+  assert.deepEqual(sent, [
+    {
+      url: 'https://api.pushover.net/1/messages.json',
+      body: {
+        token: 'app-token',
+        user: 'user-key',
+        title: 'LogBrief: Bitte ansehen',
+        message: 'Grüße vom Router\n',
+        priority: 1,
+      },
+    },
+  ]);
+  const long = { ...report, status: 'ok' as const, problems: Array(100).fill('ä'.repeat(50)) };
+  await deliver(long, { pushover: {} }, withPushover, []);
+  const { message, priority } = sent[1]!.body;
+  assert.equal(priority, 0);
+  assert.ok((message as string).length <= 1_024 && (message as string).length > 900);
+  assert.match(message as string, /gekürzt/);
+});
+
+test('Pushover is asked again after a fault, but not after a refusal', async (context) => {
+  const sent = pushover(context, 500, 200, 400);
+  const send = () => deliver(report, { pushover: {} }, withPushover, [1, 1]);
+  assert.deepEqual(await send(), [{ channel: 'pushover' }]);
+  assert.equal(sent.length, 2);
+  const [refused] = await send();
+  assert.equal(sent.length, 3);
+  assert.match(refused!.error!, /^answer 400: /);
+  assert.doesNotMatch(refused!.error!, /app-token|user-key/);
+});
+
 test('tries again, then names the reason without the secret', async (context) => {
   const secrets = { ...none, ntfy: { topic: 'geheim' } };
   const passing = await receive(context, 500);

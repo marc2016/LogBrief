@@ -107,9 +107,11 @@ claude:
     Die Logs stammen von einer IPFire-Firewall in einem Heimnetz.
     Rot ist das Internet, Grün das Heimnetz, Blau das WLAN, Orange die DMZ.
 
+# All optional. Without one, the reports are only in the web interface.
 delivery:
-  ntfy:
-    server: https://ntfy.sh
+  # pushover: {} # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # ntfy: # NTFY_TOPIC in .env
+  #   server: https://ntfy.sh
 
 web:
   port: 8080

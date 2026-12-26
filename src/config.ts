@@ -156,8 +156,10 @@ const schema = z
         timeout_seconds: z.int().min(10).max(3_600).default(300),
       })
       .prefault({}),
+    // Every way is optional. A section with only comments in it counts as empty.
     delivery: z
       .strictObject({
+        pushover: z.strictObject({}).optional(),
         ntfy: z.strictObject({ server: httpUrl.default('https://ntfy.sh') }).optional(),
         email: z
           .strictObject({
@@ -171,10 +173,8 @@ const schema = z
         webhook: z.strictObject({}).optional(),
         file: z.strictObject({ directory: text }).optional(),
       })
-      .refine((channels) => Object.values(channels).some((channel) => channel !== undefined), {
-        error: 'must name at least one of ntfy, email, webhook and file',
-      })
-      .default({ ntfy: { server: 'https://ntfy.sh' } }),
+      .nullish()
+      .transform((channels) => channels ?? {}),
     web: z.strictObject({ port: z.int().min(1).max(65_535).default(8_080) }).optional(),
     storage: z
       .strictObject({
@@ -243,7 +243,7 @@ export function queryFields(entry: Pick<Query, 'parse' | 'labels'>): string[] {
   return [...new Set([...parsed, ...entry.labels])];
 }
 
-const secretName = /token|password|passwd|secret|api_?key|topic|username/i;
+const secretName = /token|password|passwd|secret|api_?key|topic|user/i;
 
 function describe(issue: z.core.$ZodIssue): string {
   if (issue.code === 'unrecognized_keys') {
@@ -294,6 +294,7 @@ export interface Secrets {
     username?: string | undefined;
     password?: string | undefined;
   };
+  pushover?: { token: string; user: string } | undefined;
   ntfy: { topic: string; token?: string | undefined } | undefined;
   smtp: { username: string; password: string } | undefined;
   webhook: { url: string; token?: string | undefined } | undefined;
@@ -333,6 +334,18 @@ export function readSecrets(config: Config, env: NodeJS.ProcessEnv): Secrets {
   };
   if (loki.token && loki.username) problems.push('Set either LOKI_TOKEN or LOKI_USERNAME');
 
+  let pushover: Secrets['pushover'];
+  if (config.delivery.pushover) {
+    const key = (name: string) => {
+      const value = get(name);
+      if (!value) problems.push(`${name} is missing, delivery.pushover needs it`);
+      else if (!/^[A-Za-z0-9]{30}$/.test(value))
+        problems.push(`${name} must be the 30 letters and digits that Pushover shows`);
+      return value ?? '';
+    };
+    pushover = { token: key('PUSHOVER_TOKEN'), user: key('PUSHOVER_USER') };
+  }
+
   let ntfy: Secrets['ntfy'];
   if (config.delivery.ntfy) {
     const topic = get('NTFY_TOPIC');
@@ -361,7 +374,8 @@ export function readSecrets(config: Config, env: NodeJS.ProcessEnv): Secrets {
   const password = config.web ? get('WEB_PASSWORD') : undefined;
 
   if (problems.length > 0) throw new ConfigError(problems);
-  return { claude, loki, ntfy, smtp, webhook, web: password ? { password } : undefined };
+  const web = password ? { password } : undefined;
+  return { claude, loki, pushover, ntfy, smtp, webhook, web };
 }
 
 /** Reads and checks the file, then the secrets that it needs. */

@@ -67,9 +67,9 @@ ipfire="$work/copy/examples/ipfire"
 
 echo "# Everything for IPFire, in German"
 fresh
-# Language 2, setup 1, Claude 1 + token, ntfy 1 + server + topic + token, time 1,
+# Language 2, setup 1, Claude 1 + token, ntfy 2 + server + topic + token, time 1,
 # Grafana password, address, web 1 + password
-install '211tok-123\n1\nmy-topic\n\n1gra $"\\\\fana\n192.168.1.10\n1\n' || cat "$work/output"
+install '211tok-123\n2\nmy-topic\n\n1gra $"\\\\fana\n192.168.1.10\n1\n' || cat "$work/output"
 check "LogBrief accepts the files" valid "$ipfire"
 check "report in German" grep -q '^  language: de$' "$ipfire/config.yaml"
 check "token" grep -qx 'CLAUDE_CODE_OAUTH_TOKEN=tok-123' "$ipfire/.env"
@@ -117,8 +117,8 @@ docker_fails=''
 echo "# Only LogBrief, by email, with a login at Loki"
 fresh
 # Language 1, setup 2, IPFire logs 1, Loki 1 (localhost, then an address), login 2,
-# Claude 2 + key, email 2, time 1, web 2, start 2
-install '1211http://localhost:3100\nhttp://192.168.1.5:3100\n2me\npa$s\n2key-1\n2smtp.example.org\n1a@example.org\nb@example.org\n\nmail pass\n122' || cat "$work/output"
+# Claude 2 + key, email 3, time 1, web 2, start 2
+install '1211http://localhost:3100\nhttp://192.168.1.5:3100\n2me\npa$s\n2key-1\n3smtp.example.org\n1a@example.org\nb@example.org\n\nmail pass\n122' || cat "$work/output"
 copy="$work/copy"
 check "LogBrief accepts the files" valid "$copy"
 check "address of Loki" grep -qx "  url: 'http://192.168.1.5:3100'" "$copy/config.yaml"
@@ -134,9 +134,26 @@ fi
 
 echo "# Other logs, by webhook"
 fresh
-install '1221http://loki.example:3100\n11tok\n3https://example.org/hook?a=1&b=2\n\n121' || cat "$work/output"
+install '1221http://loki.example:3100\n11tok\n4https://example.org/hook?a=1&b=2\n\n121' || cat "$work/output"
 check "LogBrief accepts the files" valid "$copy"
 check "waits for the queries to be adapted" not called 'compose up -d'
+
+echo "# By Pushover, then not at all"
+fresh
+app=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+user=uuuuuuuuuuuuuuuuuuuuuuuuuuuuuu
+# Language 1, setup 2, other logs 2, Loki 1, login 1, Claude 1 + token, Pushover 1 + token +
+# user key, time 1, web 2, later 1
+install "1221http://loki.example:3100\\n11tok\\n1$app\\n$user\\n121" || cat "$work/output"
+check "LogBrief accepts the files" valid "$copy"
+check "Pushover" grep -qx '  pushover: {}' "$copy/config.yaml"
+check "token of the application" grep -qx "PUSHOVER_TOKEN=$app" "$copy/.env"
+check "user key" grep -qx "PUSHOVER_USER=$user" "$copy/.env"
+check "neither is shown" not grep -qE "$app|$user" "$work/output"
+# Settings 2, keep Loki, login and Claude, delivery 6, keep time and web
+install '12111611' || cat "$work/output"
+check "nothing is sent" grep -qx 'delivery: {}' "$copy/config.yaml"
+check "still valid" valid "$copy"
 
 echo "# The script alone, without the repository"
 rm -rf "$copy"
@@ -144,7 +161,7 @@ mkdir "$copy"
 cp "$root/install.sh" "$copy"
 check "a failed download is an error" not env CURL_FAILS=1 bash -c "$(declare -f install); work='$work'; install '12'"
 check "and leaves no half a file" [ -z "$(find "$copy" -type f ! -name install.sh)" ]
-install '211tok-123\n1\nmy-topic\n\n1grafana\n192.168.1.10\n1\n' || cat "$work/output"
+install '211tok-123\n2\nmy-topic\n\n1grafana\n192.168.1.10\n1\n' || cat "$work/output"
 check "LogBrief accepts the files" valid "$ipfire"
 check "everything that Compose mounts is there" [ -z "$(cd "$ipfire" &&
   sed -n 's/^ *- \(\.\/[^:]*\):.*/\1/p' compose.yaml | while read -r file; do [ -e "$file" ] || echo "$file"; done)" ]

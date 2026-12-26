@@ -97,6 +97,21 @@ test('what could not be sent is new again in the next run', async () => {
   assert.equal(next.report.alerts.length, 1);
 });
 
+test('without any delivery, a saved report counts as arrived', async () => {
+  const { directory, options, config } = setUp();
+  const at = (now: number, ports: string[]) => {
+    const one = options(now, lokiWith(ports));
+    one.config = { ...config, delivery: {} };
+    return one;
+  };
+  assert.equal((await runOnce(at(start, ['443']))).arrived, true);
+  const second = await runOnce(at(start + day, ['443', '22']));
+  assert.equal(second.report.alerts.length, 1);
+  assert.equal(listReports(config.storage.directory).length, 2);
+  assert.equal((await runOnce(at(start + 2 * day, ['443', '22']))).report.alerts.length, 0);
+  assert.ok(!existsSync(join(directory, 'sent')));
+});
+
 test('an empty Loki is reported and changes nothing that was remembered', async () => {
   const { options, config } = setUp();
   await runOnce(options(start, lokiWith(['443'])));
