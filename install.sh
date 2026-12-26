@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Sets LogBrief up with a menu and starts it with Docker Compose:
 #
-#   ./install.sh
+#   bash install.sh
 #
-# Asks for the settings, writes .env and config.yaml, builds the image and starts it. Run it
-# again to change settings, to see a trial report or to update. Nothing is written before
-# all questions are answered. Works with Bash 3.2, which macOS brings along.
+# Asks for the settings, writes .env and config.yaml, gets the image and starts it. Run it
+# again to change settings, to see a trial report or to update. No settings are written
+# before all questions are answered. The script is enough alone: it gets the other files. Works with Bash 3.2, which macOS brings along.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source=https://raw.githubusercontent.com/marc2016/LogBrief/main
 compose_docs=https://docs.docker.com/compose/install/
 lang=en
 docker=(docker)
@@ -86,6 +87,32 @@ ask_secret() {
     answer="${answer%"${answer##*[![:space:]]}"}"
     if [ -n "$answer" ] || [ "${2:-}" = optional ]; then return; fi
     problem 'Bitte etwas eingeben.' 'Please enter something.'
+  done
+}
+
+# What the script needs besides itself, when it was downloaded alone.
+files=(
+  .env.example compose.yaml config.example.yaml examples/generic/config.example.yaml
+  examples/ipfire/{.env.example,compose.yaml,config.alloy,config.example.yaml,loki.yaml}
+  examples/ipfire/grafana/dashboards/ipfire.json
+  examples/ipfire/grafana/provisioning/{dashboards/dashboards,datasources/loki}.yaml
+)
+
+# Downloads the files that are missing. Those that are there may have been adapted.
+get_files() {
+  local file started=false
+  for file in "${files[@]}"; do
+    [ ! -f "$root/$file" ] || continue
+    if ! $started; then
+      started=true
+      say "Weitere Dateien werden nach $root geladen." "Downloading further files to $root."
+    fi
+    mkdir -p "$(dirname "$root/$file")"
+    if ! curl -fsSL "$source/$file" -o "$root/$file.tmp"; then
+      rm -f "$root/$file.tmp"
+      fail "$file konnte nicht geladen werden." "$file could not be downloaded."
+    fi
+    mv "$root/$file.tmp" "$root/$file"
   done
 }
 
@@ -448,7 +475,7 @@ settings() {
     say "Passe die Abfragen in $dir/config.yaml an die Labels in deinem Loki an." \
       "Adapt the queries in $dir/config.yaml to the labels in your Loki."
     menu "$(t 'Wie weiter?' 'What next?')" \
-      later "$(t 'Erst anpassen, danach ./install.sh noch einmal aufrufen' 'Adapt them first, then run ./install.sh again')" \
+      later "$(t 'Erst anpassen, danach bash install.sh noch einmal aufrufen' 'Adapt them first, then run bash install.sh again')" \
       start "$(t 'Die Abfragen passen schon, jetzt starten' 'The queries fit already, start now')"
     if [ "$choice" = later ]; then show_access; return; fi
   fi
@@ -457,11 +484,12 @@ settings() {
 }
 
 start() {
-  heading 'LogBrief wird gebaut und gestartet' 'Building and starting LogBrief'
-  compose build || fail 'Das Image konnte nicht gebaut werden.' 'The image could not be built.'
+  heading 'LogBrief wird gestartet' 'Starting LogBrief'
+  # Also works without the internet if the images are there.
+  compose pull --policy missing || fail 'Die Images konnten nicht geladen werden, siehe oben.' 'The images could not be downloaded, see above.'
   compose run --rm --no-deps logbrief check ||
-    fail "Bitte in $dir/config.yaml oder .env beheben, dann ./install.sh noch einmal aufrufen." \
-      "Please fix it in $dir/config.yaml or .env, then run ./install.sh again."
+    fail "Bitte in $dir/config.yaml oder .env beheben, dann bash install.sh noch einmal aufrufen." \
+      "Please fix it in $dir/config.yaml or .env, then run bash install.sh again."
   # A changed config.yaml is only read by a new container.
   compose rm -sf logbrief
   compose up -d || fail 'Das Starten hat nicht geklappt, siehe oben.' 'Starting failed, see above.'
@@ -490,8 +518,8 @@ show_access() {
     say '- In IPFire das Logging jeder Regel einschalten, die etwas von außen hereinlässt' \
       '- In IPFire, switch on logging for every rule that lets something in from the outside'
   fi
-  say '- Probebericht, Einstellungen und Aktualisieren: ./install.sh noch einmal aufrufen' \
-    '- Trial report, settings and updates: run ./install.sh again'
+  say '- Probebericht, Einstellungen und Aktualisieren: bash install.sh noch einmal aufrufen' \
+    '- Trial report, settings and updates: run bash install.sh again'
 }
 
 trial() {
@@ -502,7 +530,7 @@ trial() {
 
 update() {
   heading 'Neueste Version holen' 'Getting the latest version'
-  git -C "$root" pull --ff-only ||
+  if [ -e "$root/.git" ]; then git -C "$root" pull --ff-only; fi && compose pull ||
     fail 'Die neueste Version konnte nicht geholt werden, siehe oben.' 'Could not get the latest version, see above.'
   start
 }
@@ -512,8 +540,8 @@ installed() { [ -f "$1/.env" ] && [ -f "$1/config.yaml" ]; }
 main() {
   case "${1:-}" in
     '') ;;
-    -h | --help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    -h | --help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
   esac
   trap 'printf "%s\n" "$reset"; exit 130' INT
 
@@ -524,6 +552,7 @@ main() {
   esac
   lang="$choice"
   prepare_docker
+  get_files
 
   local both="$root/examples/ipfire"
   if installed "$both" && ! installed "$root"; then setup=ipfire

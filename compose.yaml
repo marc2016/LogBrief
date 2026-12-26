@@ -1,8 +1,7 @@
 # LogBrief alone, next to a Loki that already runs. Needs config.yaml and .env, see README.
 services:
   logbrief:
-    build: .
-    image: logbrief
+    image: ghcr.io/marc2016/logbrief
     restart: unless-stopped
     init: true
     env_file: .env

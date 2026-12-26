@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
+import { claudeCode } from './claude-code.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { createLoki } from './loki.ts';
 import { renderText, reportTitle } from './report.ts';
@@ -88,6 +89,9 @@ async function main(): Promise<number> {
     await startWeb({ config, password: secrets.web?.password, loki }, config.web.port);
     log(`Web interface on port ${config.web.port}${secrets.web ? '' : ', without a password'}`);
   }
+  // Ahead of the first report. If it fails, the next run tries again and reports it.
+  if (config.claude.enabled && secrets.claude)
+    claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
   await serve({ config, log, signal: stop.signal, run: (at) => run({ ...options, now: at }) });
   return 0;
 }

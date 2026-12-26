@@ -14,7 +14,13 @@ cat > "$work/bin/docker" <<'SH'
 echo "$*" >> "$DOCKER_CALLS"
 case "$*" in *"$DOCKER_FAILS"*) exit 1 ;; esac
 SH
-chmod +x "$work/bin/docker"
+# Stands in for the download: takes the file from here, called as curl -fsSL <url> -o <file>.
+cat > "$work/bin/curl" <<SH
+#!/bin/sh
+[ -z "\${CURL_FAILS:-}" ] || exit 22
+cp "$root/\${2#https://raw.githubusercontent.com/marc2016/LogBrief/main/}" "\$4"
+SH
+chmod +x "$work/bin/docker" "$work/bin/curl"
 
 check() {
   local name="$1"
@@ -74,7 +80,7 @@ check "and shown" shown "$(sed -n 's/^WEB_PASSWORD=//p' "$ipfire/.env")"
 check "typed secrets are not shown" not shown tok-123
 check ".env is private" [ "$(mode "$ipfire/.env")" = 600 ]
 check "config.yaml can be read by the container" [ "$(mode "$ipfire/config.yaml")" = 644 ]
-check "builds" called 'compose build'
+check "gets the images" called 'compose pull --policy missing'
 check "checks" called 'compose run --rm --no-deps logbrief check'
 check "starts" called 'compose up -d'
 if [ -n "$real_docker" ] && docker compose version > /dev/null 2>&1; then
@@ -131,5 +137,21 @@ fresh
 install '1221http://loki.example:3100\n11tok\n3https://example.org/hook?a=1&b=2\n\n121' || cat "$work/output"
 check "LogBrief accepts the files" valid "$copy"
 check "waits for the queries to be adapted" not called 'compose up -d'
+
+echo "# The script alone, without the repository"
+rm -rf "$copy"
+mkdir "$copy"
+cp "$root/install.sh" "$copy"
+check "a failed download is an error" not env CURL_FAILS=1 bash -c "$(declare -f install); work='$work'; install '12'"
+check "and leaves no half a file" [ -z "$(find "$copy" -type f ! -name install.sh)" ]
+install '211tok-123\n1\nmy-topic\n\n1grafana\n192.168.1.10\n1\n' || cat "$work/output"
+check "LogBrief accepts the files" valid "$ipfire"
+check "everything that Compose mounts is there" [ -z "$(cd "$ipfire" &&
+  sed -n 's/^ *- \(\.\/[^:]*\):.*/\1/p' compose.yaml | while read -r file; do [ -e "$file" ] || echo "$file"; done)" ]
+echo '# adapted' >> "$ipfire/compose.yaml"
+install '14' || cat "$work/output"
+check "updating gets the newest image" called 'compose pull'
+check "and starts it" called 'compose up -d'
+check "adapted files stay" grep -qx '# adapted' "$ipfire/compose.yaml"
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
