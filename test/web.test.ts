@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import { parseConfig } from '../src/config.ts';
 import type { LokiLines } from '../src/loki.ts';
 import type { Report } from '../src/report.ts';
-import { saveReport } from '../src/storage.ts';
+import { saveOutage, saveReport } from '../src/storage.ts';
 import { createWeb } from '../src/web.ts';
 import { temporary } from './helpers.ts';
 
@@ -48,11 +48,17 @@ function report(more: Partial<Report> = {}): Report {
 
 async function open(
   context: TestContext,
-  options: { password?: string; reports?: Report[]; lines?: LokiLines['lines'] } = {},
+  options: {
+    password?: string;
+    reports?: Report[];
+    lines?: LokiLines['lines'];
+    outage?: number;
+  } = {},
 ) {
   const directory = temporary();
   const config = parseConfig(`
-source: { url: 'http://loki:3100' }
+source: { url: 'http://loki:3100', heartbeat: '{job="fw"}' }
+watch: { silence: 1h }
 queries:
   - { name: blocked, title: Geblockt, logql: '{job="fw"}', parse: { regex: 'SRC=(?P<src>\\S+)' } }
 field_names: { src: Quelle }
@@ -62,6 +68,7 @@ storage: { directory: ${directory} }
 web: {}
 `);
   for (const one of options.reports ?? []) saveReport(directory, one);
+  if (options.outage) saveOutage(directory, { since: options.outage });
   const server = createWeb({
     config,
     password: options.password,
@@ -182,4 +189,13 @@ test('with a password nothing is shown without it', async (context) => {
     assert.ok(!body.includes('ruhig'));
   }
   assert.equal((await get('/', login('anyone:pass:wörd'))).status, 200);
+});
+
+test('the start page puts missing logs above a report that was fine', async (context) => {
+  const get = await open(context, { reports: [report()], outage: created + 1_800 });
+  const { body } = await get('/');
+  const warning = body.indexOf('Seit etwa 02.01., 07:30 kommen keine Logs mehr an.');
+  assert.ok(warning > 0 && warning < body.indexOf('Alles ruhig'));
+  const fine = await open(context, { reports: [report()] });
+  assert.ok(!(await fine('/')).body.includes('kommen keine Logs'));
 });

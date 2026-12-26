@@ -41,6 +41,11 @@ const en = {
   emptyHeadline: 'No logs arrive',
   empty: 'Loki answers, but has no lines for the period. Is the sender of the logs still running?',
   failedHeadline: 'The logs could not be read',
+  silentSince: (time: string) => `No logs have arrived since about ${time}.`,
+  checkSender: 'Loki answers. Is the sender of the logs still running?',
+  unreadableSince: (time: string) => `This has been so since about ${time}.`,
+  backHeadline: 'Logs arrive again',
+  back: (time: string) => `They had been missing since about ${time}.`,
   cut: '… shortened, the full report is saved.',
   web: {
     current: 'Current',
@@ -107,6 +112,11 @@ const de: Texts = {
   empty:
     'Loki antwortet, hat für den Zeitraum aber keine Zeilen. Läuft der Absender der Logs noch?',
   failedHeadline: 'Die Logs konnten nicht gelesen werden',
+  silentSince: (time) => `Seit etwa ${time} kommen keine Logs mehr an.`,
+  checkSender: 'Loki antwortet. Läuft der Absender der Logs noch?',
+  unreadableSince: (time) => `Das ist seit etwa ${time} so.`,
+  backHeadline: 'Es kommen wieder Logs an',
+  back: (time) => `Sie haben seit etwa ${time} gefehlt.`,
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
   web: {
     current: 'Aktuell',

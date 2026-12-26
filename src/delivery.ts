@@ -119,7 +119,11 @@ function sender(
     case 'file':
       return async () =>
         writeWhole(
-          join(config.file!.directory, `${reportName(report)}.txt`),
+          // A message may come in the same minute as the daily report.
+          join(
+            config.file!.directory,
+            `${reportName(report)}${report.kind ? `_${report.kind}` : ''}.txt`,
+          ),
           `${title}\n\n${text}`,
         );
   }

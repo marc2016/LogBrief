@@ -37,7 +37,9 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
 4. Claude Code (`claude -p`) rates this summary.
 5. The addresses are put back, and the report is saved and sent.
 
-If Loki is empty or cannot be reached, you get a message about that. If Claude fails, the
+If Loki is empty or cannot be reached, you get a message about that. With `watch` it comes
+within the day: LogBrief then checks every few minutes whether logs still arrive, and tells you
+when they stop and when they are back. If Claude fails, the
 report comes without a rating.
 
 ## Getting started
@@ -92,6 +94,7 @@ cp .env.example .env
 | `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count |
 | `field_names` | What the fields are called in the report                                             |
 | `schedule`    | Time, period and time zone                                                           |
+| `watch`       | How often to check during the day, and how long logs may be missing (`silence`)      |
 | `compare`     | For how many days something counts as seen                                           |
 | `known`       | Devices and addresses that are not reported                                          |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list |
