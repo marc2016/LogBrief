@@ -42,6 +42,10 @@ within the day: LogBrief then checks every few minutes whether logs still arrive
 when they stop and when they are back. If Claude fails, the
 report comes without a rating.
 
+What is new in a count set to `new: alert`, such as a port that can be reached from the outside
+for the first time, does not wait for the next morning: the same checks send it at once. Claude
+is not asked for that; the next daily report has it again, with the rating.
+
 ## Getting started
 
 You need Docker, a Loki with logs in it, and a Claude subscription or an API key.
@@ -94,7 +98,7 @@ cp .env.example .env
 | `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count |
 | `field_names` | What the fields are called in the report                                             |
 | `schedule`    | Time, period and time zone                                                           |
-| `watch`       | How often to check during the day, and how long logs may be missing (`silence`)      |
+| `watch`       | Checks during the day: how often, new values (`alerts`), missing logs (`silence`)    |
 | `compare`     | For how many days something counts as seen                                           |
 | `known`       | Devices and addresses that are not reported                                          |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list |
@@ -103,7 +107,9 @@ cp .env.example .env
 | `web`         | The web interface                                                                    |
 | `storage`     | Where reports are kept and for how long                                              |
 
-`new: alert` on a count is what puts new values at the very top. That is decided by comparing
+`new: alert` on a count is what puts new values at the very top and sends them
+within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
+first daily report to compare with. That is decided by comparing
 the numbers, not by Claude.
 
 Secrets are only in `.env`; [`.env.example`](.env.example) lists them.

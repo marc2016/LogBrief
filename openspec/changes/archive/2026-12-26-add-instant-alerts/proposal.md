@@ -13,7 +13,8 @@ the report that should not wait.
   and sends a message as soon as a value turns up that the last daily run did not have.
 - Each value is sent once. The next daily report lists it as new again, with Claude's rating.
 - Claude is not asked for an alert.
-- It can be switched off.
+- The start page of the web interface shows what was sent since the last report.
+- It can be switched off with `watch.alerts: false`.
 
 ## Capabilities
 
@@ -21,7 +22,11 @@ the report that should not wait.
 
 - `instant-alerts`: messages about new values during the day.
 
+### Modified Capabilities
+
+- `log-watch`: `watch` works without `silence`, then missing logs are not checked.
+
 ## Impact
 
-- New: `src/alerts.ts`. Uses the checks during the day from #24.
+- New: `src/alerts.ts`. It hooks into the checks during the day from #24.
 - Existing configurations with `new: alert` get alerts without a change.

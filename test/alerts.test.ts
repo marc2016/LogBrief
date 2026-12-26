@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkAlerts, type Sent } from '../src/alerts.ts';
-import { emptyState, remember, type State } from '../src/compare.ts';
-import { parseConfig } from '../src/config.ts';
+import { checkAlerts, createAlertWatch, type Sent } from '../src/alerts.ts';
+import { emptyState, remember, saveState, type State } from '../src/compare.ts';
+import { parseConfig, type Secrets } from '../src/config.ts';
 import { type Loki, LokiError } from '../src/loki.ts';
+import { loadAlerts, statePath } from '../src/storage.ts';
+import { temporary } from './helpers.ts';
 
 const morning = Date.UTC(2026, 0, 2, 7) / 1_000;
 const minute = 60;
@@ -162,4 +166,52 @@ test('what was sent is forgotten like what a daily run has seen', async () => {
     const check = await checkAlerts({ ...quiet, config, loki, state, sent, now });
     assert.deepEqual(portsOf(check), expected);
   }
+});
+
+test('sent on the configured ways, again if it did not arrive, and not after a restart', async () => {
+  const directory = temporary();
+  const data = join(directory, 'data');
+  const sentTo = join(directory, 'sent');
+  const config = configWith(`
+storage: { directory: ${data} }
+delivery: { file: { directory: ${sentTo} } }`);
+  const secrets: Secrets = {
+    claude: undefined,
+    loki: {},
+    ntfy: undefined,
+    smtp: undefined,
+    webhook: undefined,
+  };
+  const { loki } = lokiWith([['22', morning + hour]]);
+  const options = { config, secrets, loki, log: () => {}, deliveryWaits: [] };
+  await createAlertWatch(options)(morning + hour);
+  assert.ok(!existsSync(sentTo), 'no daily run yet');
+
+  saveState(statePath(data), seen(['443']));
+  writeFileSync(sentTo, 'a file in the way');
+  const watch = createAlertWatch(options);
+  await watch(morning + hour);
+  assert.deepEqual(loadAlerts(data).alerts, []);
+  rmSync(sentTo);
+  await watch(morning + hour + 5 * minute);
+  assert.deepEqual(readdirSync(sentTo), ['2026-01-02_0805_new.txt']);
+  assert.equal(
+    readFileSync(join(sentTo, '2026-01-02_0805_new.txt'), 'utf8'),
+    'LogBrief: Please have a look\n\nNEW: dpt\n! 22 (1×)\n\nSomething new has turned up\n\n' +
+      'The next daily report has the rating.\n',
+  );
+  assert.equal(loadAlerts(data).alerts.length, 1);
+
+  await watch(morning + hour + 6 * minute);
+  await createAlertWatch(options)(morning + hour + 7 * minute);
+  assert.equal(readdirSync(sentTo).length, 1);
+
+  saveState(statePath(data), seen(['443', '22'], morning + day));
+  await watch(morning + day + 5 * minute);
+  assert.deepEqual(loadAlerts(data).alerts, [], 'the daily report has it now');
+
+  config.watch.alerts = false;
+  saveState(statePath(data), seen([]));
+  await createAlertWatch(options)(morning + hour);
+  assert.equal(readdirSync(sentTo).length, 1, 'switched off');
 });

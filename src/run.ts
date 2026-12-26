@@ -102,7 +102,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
     if (lines === 0) return finish(options, failureReport(config, now, window, 'empty', []));
   }
 
-  const outage = config.watch && loadOutage(config.storage.directory);
+  const outage = config.watch.silence !== undefined && loadOutage(config.storage.directory);
   if (outage) problems.push(outageText(config, outage));
 
   const results: QueryResult[] = [];

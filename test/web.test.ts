@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
+import type { AlertState } from '../src/alerts.ts';
 import { parseConfig } from '../src/config.ts';
 import type { LokiLines } from '../src/loki.ts';
 import type { Report } from '../src/report.ts';
-import { saveOutage, saveReport } from '../src/storage.ts';
+import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { createWeb } from '../src/web.ts';
 import { temporary } from './helpers.ts';
 
@@ -53,6 +54,7 @@ async function open(
     reports?: Report[];
     lines?: LokiLines['lines'];
     outage?: number;
+    alerts?: AlertState['alerts'];
   } = {},
 ) {
   const directory = temporary();
@@ -68,6 +70,8 @@ storage: { directory: ${directory} }
 web: {}
 `);
   for (const one of options.reports ?? []) saveReport(directory, one);
+  if (options.alerts)
+    saveAlerts(config.storage.directory, { version: 1, sent: {}, alerts: options.alerts });
   if (options.outage) saveOutage(directory, { since: options.outage });
   const server = createWeb({
     config,
@@ -198,4 +202,24 @@ test('the start page puts missing logs above a report that was fine', async (con
   assert.ok(warning > 0 && warning < body.indexOf('Alles ruhig'));
   const fine = await open(context, { reports: [report()] });
   assert.ok(!(await fine('/')).body.includes('kommen keine Logs'));
+});
+
+test('the start page puts alerts since the last report above it', async (context) => {
+  const alert = (port: string, time: number) => ({
+    time,
+    title: 'Freigabe',
+    fields: [['Port', port]] as [string, string][],
+    count: 1,
+    isNew: true,
+  });
+  const alerts = [
+    alert('8022', created - 60),
+    alert('9022', created + 1_800),
+    alert(evil, created + 1_800),
+  ];
+  const get = await open(context, { reports: [report()], alerts });
+  const { body } = await get('/');
+  const shown = body.indexOf('Neu seit dem letzten Bericht: Freigabe');
+  assert.ok(shown > 0 && shown < body.indexOf('Alles ruhig'));
+  assert.ok(body.includes('9022') && !body.includes('8022') && !body.includes(evil));
 });

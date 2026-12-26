@@ -14,6 +14,10 @@
 - **Each check covers the time since the last one that succeeded**, plus five minutes, because
   lines can reach Loki late. Nothing is lost when a check fails or the machine was off, and
   the overlap does no harm because every value is sent only once.
+- **On without a setting.** Whoever wrote `new: alert` wants to know, so `watch` has defaults:
+  every five minutes, with alerts. `silence` has none, because it depends on the logs.
+- **An own file, `alerts.json`**, written only by `serve`, because `logbrief run` in a second
+  process writes the state.
 - **All that is new in one check is one message**, so a port scan does not ring twenty times.
 
 ## Risks / Trade-offs

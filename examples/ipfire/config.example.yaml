@@ -87,10 +87,11 @@ schedule:
   period: 24h
   timezone: Europe/Berlin
 
-# A firewall always has something to log. If nothing arrives for an hour, a message comes at
+# New openings (new: alert) are sent at once. And a firewall always has something to log. If nothing arrives for an hour, a message comes at
 # once, and another one when it goes on.
 watch:
   every: 5m
+  alerts: true
   silence: 1h
 
 compare:

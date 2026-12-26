@@ -1,6 +1,7 @@
 // Keeps the reports and the state in the data directory.
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AlertState } from './alerts.ts';
 import { writeWhole } from './compare.ts';
 import { reportName } from './delivery.ts';
 import type { Outage, Report } from './report.ts';
@@ -27,6 +28,24 @@ export function loadOutage(directory: string): Outage | undefined {
 
 export function saveOutage(directory: string, outage: Outage | undefined): void {
   writeWhole(watchPath(directory), JSON.stringify({ version: 1, outage }));
+}
+
+// Written only by `logbrief serve`, like the outage.
+const alertsPath = (directory: string) => join(directory, 'alerts.json');
+
+/** What was checked and sent between the daily runs. */
+export function loadAlerts(directory: string): AlertState {
+  try {
+    const state = JSON.parse(readFileSync(alertsPath(directory), 'utf8')) as AlertState;
+    if (state.version === 1) return state;
+  } catch {
+    // Not there yet, or broken: at worst, something is sent a second time.
+  }
+  return { version: 1, sent: {}, alerts: [] };
+}
+
+export function saveAlerts(directory: string, state: AlertState): void {
+  writeWhole(alertsPath(directory), JSON.stringify(state));
 }
 
 export function saveReport(directory: string, report: Report): void {

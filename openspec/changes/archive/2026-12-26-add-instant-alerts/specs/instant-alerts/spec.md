@@ -50,3 +50,12 @@ sent only after a message has been delivered.
 
 - **WHEN** a query fails in one check and succeeds in the next
 - **THEN** the next one also covers the time of the failed one
+
+### Requirement: Alerts on the start page
+
+The start page SHALL show above the last report what was sent since then.
+
+#### Scenario: All was fine in the morning
+
+- **WHEN** the last report says that all is fine and a new opening was sent since
+- **THEN** the start page shows the opening first

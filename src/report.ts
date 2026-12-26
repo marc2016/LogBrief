@@ -44,7 +44,7 @@ export interface Outage {
 export interface Report {
   version: 1;
   /** Set for a message between the daily reports: what it is about. */
-  kind?: 'logs' | undefined;
+  kind?: 'logs' | 'new' | undefined;
   /** The text of such a message. */
   note?: string | undefined;
   /** When it was made, in seconds since 1970. */
@@ -244,6 +244,15 @@ export function outageMessage(
     problems: [],
     sections: [],
   };
+}
+
+/** The message about new values between the daily reports. It is sent, but not kept. */
+export function alertMessage(config: Config, draft: Draft): Report {
+  // Only what is new; the numbers around it and their problems are for the daily report.
+  const only = { ...draft, baseline: [], problems: [], sections: [] };
+  const report: Report = { ...finishReport(only, undefined), kind: 'new' };
+  if (config.claude.enabled) report.note = texts[draft.language].ratedLater;
+  return report;
 }
 
 /** Names an outage that is still going on. */

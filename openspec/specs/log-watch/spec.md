@@ -8,7 +8,7 @@ How missing logs are noticed between the daily runs, and when a message is sent.
 
 ### Requirement: Missing logs are noticed during the day
 
-If `watch` is configured, `logbrief serve` SHALL check at the interval `watch.every` whether
+If `watch.silence` is configured, `logbrief serve` SHALL check at the interval `watch.every` whether
 Loki has lines for the heartbeat, and SHALL send a message when there were none for the time
 `watch.silence`, on the same ways as the reports.
 
@@ -54,10 +54,15 @@ restart, and SHALL repeat only a message that did not arrive.
 
 ### Requirement: Checked watch settings
 
-LogBrief SHALL refuse `watch` without `source.heartbeat`, and a `silence` shorter than two
+LogBrief SHALL refuse `watch.silence` without `source.heartbeat`, and a `silence` shorter than two
 intervals.
 
 #### Scenario: No heartbeat
 
-- **WHEN** `watch` is set and `source.heartbeat` is not
+- **WHEN** `watch.silence` is set and `source.heartbeat` is not
 - **THEN** the check of the configuration says that it is needed
+
+#### Scenario: Only alerts
+
+- **WHEN** `watch` has no `silence`
+- **THEN** no heartbeat is needed, and missing logs are not checked during the day

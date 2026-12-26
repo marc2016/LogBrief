@@ -1,10 +1,12 @@
 // Finds new values between the daily runs, for a message at once. What the daily run
 // remembers stays as it is, so that its report has them as new as well.
-import { compare, keyOf, nextWindow, type State } from './compare.ts';
+import { compare, keyOf, loadState, nextWindow, type State } from './compare.ts';
 import type { Config } from './config.ts';
 import { knownFilter } from './known.ts';
 import type { Loki } from './loki.ts';
-import { draftReport, finishReport, type Report } from './report.ts';
+import { alertMessage, draftReport, type Notable, type Report } from './report.ts';
+import { messageOf, type RunOptions, send } from './run.ts';
+import { loadAlerts, saveAlerts, statePath } from './storage.ts';
 import { runQuery } from './summary.ts';
 
 interface SentQuery {
@@ -16,6 +18,13 @@ interface SentQuery {
 
 /** What has been checked and sent, by query. */
 export type Sent = Record<string, SentQuery>;
+
+export interface AlertState {
+  version: 1;
+  sent: Sent;
+  /** What was sent since the last daily run, for the web interface. */
+  alerts: (Notable & { time: number })[];
+}
 
 export interface AlertCheck {
   /** The message to send, or undefined if nothing is new. */
@@ -58,7 +67,7 @@ export async function checkAlerts(options: {
       const filter = knownFilter(query, config.known);
       result = await runQuery(loki, query, window, config.source.max_series, filter);
     } catch (error) {
-      log(`Alerts of ${query.name}: ${(error as Error).message}`);
+      log(`Alerts of ${query.name}: ${messageOf(error)}`);
       if (before) sent[query.name] = before;
       continue;
     }
@@ -87,9 +96,40 @@ export async function checkAlerts(options: {
   const start = Math.min(now, ...compared.map(({ window }) => window.start));
   const draft = draftReport(config, now, { start, end: now }, compared, []);
   if (draft.alerts.length === 0) return { report: undefined, sent };
-  // Only what is new; the numbers around it and their problems are for the daily report.
-  return {
-    report: finishReport({ ...draft, baseline: [], problems: [], sections: [] }, undefined),
-    sent,
+  return { report: alertMessage(config, draft), sent };
+}
+
+/** Makes the check that is to be called regularly with the time in seconds. */
+export function createAlertWatch(
+  options: Omit<RunOptions, 'now' | 'dryRun' | 'claudeCommand'>,
+): (now: number) => Promise<void> {
+  const { config, loki, log } = options;
+  const { directory } = config.storage;
+  const wanted = config.queries.some(({ count }) => count.some((one) => one.new === 'alert'));
+  if (!config.watch.alerts || !wanted) return async () => {};
+
+  // Also kept here, so that a full disk does not repeat an alert at every check.
+  let known = loadAlerts(directory);
+
+  return async (now) => {
+    const state = loadState(statePath(directory));
+    if (!state) return; // Before the first daily run there is nothing to compare with.
+    const { report, sent } = await checkAlerts({ config, loki, now, state, sent: known.sent, log });
+    if (report) {
+      log(`New between the daily runs: ${report.alerts.length}`);
+      // What nobody has been told yet is found again at the next check.
+      if (!(await send(options, report))) return;
+    }
+    const lastRun = Math.max(0, ...Object.values(state.queries).map(({ end }) => end));
+    const alerts = [
+      ...known.alerts.filter(({ time }) => time > lastRun),
+      ...(report?.alerts ?? []).map((one) => ({ ...one, time: now })),
+    ];
+    known = { version: 1, sent, alerts };
+    try {
+      saveAlerts(directory, known);
+    } catch (error) {
+      log(`The alerts could not be saved: ${messageOf(error)}`);
+    }
   };
 }
