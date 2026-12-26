@@ -1,7 +1,7 @@
 // A small web interface to look things up: the last report, older ones and the logs.
-// It only shows; there is nothing to change. Everything from logs is escaped, and the pages
+// It only shows, except for the button that starts a report. Everything from logs is escaped, and the pages
 // allow no scripts at all.
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { clean } from './clean.ts';
@@ -16,6 +16,7 @@ import {
   type ReportEntry,
 } from './report.ts';
 import { nextRun } from './schedule.ts';
+import type { Runs } from './serve.ts';
 import { listReports, readReport } from './storage.ts';
 import { linesQuery, quote } from './summary.ts';
 import { type Severity, type Status, texts } from './texts.ts';
@@ -24,6 +25,8 @@ export interface WebOptions {
   config: Config;
   password?: string | undefined;
   loki: LokiLines;
+  /** Without it there is no button to start a report. */
+  runs?: Pick<Runs, 'busy' | 'request'>;
   now?: () => number;
 }
 
@@ -40,9 +43,22 @@ const icons: Record<Status | Severity, string> = {
 const periods = [1, 6, 24, 72, 168];
 const lineLimit = 200;
 
+/** How often the page looks whether the report is ready, in seconds. */
+const reloadAfter = 5;
+
 class NotFound extends Error {}
 
-export function createWeb({ config, password, loki, now }: WebOptions): Server {
+/** The fields of a sent form; undefined if it is far bigger than ours. */
+async function readForm(request: IncomingMessage): Promise<URLSearchParams | undefined> {
+  let text = '';
+  for await (const chunk of request) {
+    text += String(chunk);
+    if (text.length > 1_000) return undefined;
+  }
+  return new URLSearchParams(text);
+}
+
+export function createWeb({ config, password, loki, runs, now }: WebOptions): Server {
   const { language } = config.claude;
   const t = texts[language];
   const w = t.web;
@@ -50,7 +66,10 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
   const { number, time } = formatters({ language, timezone: config.schedule.timezone });
   const directory = config.storage.directory;
 
-  function page(title: string, path: string, content: Html): Html {
+  // Other web pages can send forms here, but cannot read this.
+  const token = randomBytes(32).toString('base64url');
+
+  function page(title: string, path: string, content: Html, reload = false): Html {
     const link = (href: string, name: string) =>
       html`<a href="${href}" ${href === path && html` aria-current="page"`}>${name}</a>`;
     return html`<!doctype html>
@@ -58,6 +77,7 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
+          ${reload && html`<meta http-equiv="refresh" content="${String(reloadAfter)}" />`}
           <title>${title} · LogBrief</title>
           <link rel="icon" href="data:," />
           <link rel="stylesheet" href="/style.css" />
@@ -128,7 +148,16 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
     });
   }
 
-  function reportView(report: Report, note?: string): Html {
+  function starter(busy: boolean): Html | false {
+    if (!runs) return false;
+    if (busy) return html`<p class="making" role="status">${w.making}</p>`;
+    return html`<form method="post" action="/run">
+      <input type="hidden" name="token" value="${token}" />
+      <button>${w.make}</button>
+    </form>`;
+  }
+
+  function reportView(report: Report, note?: string, action: Html | false = false): Html {
     const { rating } = report;
     const configured = new Set(config.queries.map(({ name }) => name));
     return html`<section class="card edge ${report.status}">
@@ -136,6 +165,7 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
         <h1>${report.headline}</h1>
         ${rating && html`<p>${rating.summary}</p>`}
         <p class="quiet">${w.reportOf(time(report.created))}${note && html` · ${note}`}</p>
+        ${action}
       </section>
       ${notable(t.isNew, 'attention', report.alerts)}
       ${
@@ -306,6 +336,7 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
     if (path === '/') {
       const { time: at, timezone } = config.schedule;
       const next = w.nextRun(time(nextRun(clock(), at, timezone)));
+      const busy = runs?.busy ?? false;
       const report = listReports(directory)
         .slice(0, 5)
         .map((name) => readReport(directory, name))
@@ -313,7 +344,13 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
       return page(
         w.current,
         path,
-        report ? reportView(report, next) : html`<p class="card">${w.noReport} ${next}</p>`,
+        report
+          ? reportView(report, next, starter(busy))
+          : html`<section class="card">
+              <p>${w.noReport} ${next}</p>
+              ${starter(busy)}
+            </section>`,
+        busy,
       );
     }
     if (path === '/reports') return page(w.reports, path, reports());
@@ -348,13 +385,27 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
       response.writeHead(status, { 'content-type': `${type}; charset=utf-8` });
       response.end(request.method === 'HEAD' ? undefined : body);
     };
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
+    const starting = runs && request.method === 'POST' && request.url === '/run';
+    if (!starting && request.method !== 'GET' && request.method !== 'HEAD') {
       response.setHeader('allow', 'GET, HEAD');
       return send(405, 'text/plain', 'Only GET');
     }
     if (!mayEnter(request)) {
       response.setHeader('www-authenticate', 'Basic realm="LogBrief", charset="UTF-8"');
       return send(401, 'text/plain', 'Password needed');
+    }
+    if (starting) {
+      const given = (await readForm(request))?.get('token') ?? '';
+      if (!timingSafeEqual(digest(given), digest(token)))
+        return send(
+          403,
+          'text/html',
+          page('403', '', html`<p class="card">${w.outdated}</p>`).text,
+        );
+      runs.request(clock());
+      response.writeHead(303, { location: '/' });
+      response.end();
+      return;
     }
     // Only the path counts; a client may send anything as its address.
     const target = `http://logbrief${request.url?.startsWith('/') ? request.url : '/'}`;

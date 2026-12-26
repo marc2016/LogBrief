@@ -4,6 +4,7 @@ import { type TestContext, test } from 'node:test';
 import { parseConfig } from '../src/config.ts';
 import type { LokiLines } from '../src/loki.ts';
 import type { Report } from '../src/report.ts';
+import { Runs } from '../src/serve.ts';
 import { saveReport } from '../src/storage.ts';
 import { createWeb } from '../src/web.ts';
 import { temporary } from './helpers.ts';
@@ -48,7 +49,7 @@ function report(more: Partial<Report> = {}): Report {
 
 async function open(
   context: TestContext,
-  options: { password?: string; reports?: Report[]; lines?: LokiLines['lines'] } = {},
+  options: { password?: string; reports?: Report[]; lines?: LokiLines['lines']; runs?: Runs } = {},
 ) {
   const directory = temporary();
   const config = parseConfig(`
@@ -66,6 +67,7 @@ web: {}
     config,
     password: options.password,
     loki: { lines: options.lines ?? (async () => []) },
+    ...(options.runs && { runs: options.runs }),
     now: () => created + 3_600,
   }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -182,4 +184,53 @@ test('with a password nothing is shown without it', async (context) => {
     assert.ok(!body.includes('ruhig'));
   }
   assert.equal((await get('/', login('anyone:pass:wörd'))).status, 200);
+});
+
+const post = (token: string): RequestInit => ({
+  method: 'POST',
+  body: new URLSearchParams({ token }),
+  redirect: 'manual',
+});
+const tokenOf = (body: string) => /name="token" value="([\w-]+)"/.exec(body)?.[1] ?? '';
+
+test('the button starts a report, and the page reloads until it is ready', async (context) => {
+  const runs = new Runs();
+  const get = await open(context, { reports: [report()], runs });
+  const { body } = await get('/');
+  assert.match(body, /Jetzt Bericht erstellen/);
+  assert.doesNotMatch(body, /http-equiv="refresh"/);
+
+  const { status, headers } = await get('/run', post(tokenOf(body)));
+  assert.deepEqual([status, headers.get('location')], [303, '/']);
+  assert.ok(runs.requested);
+  const waiting = (await get('/')).body;
+  assert.match(waiting, /Ein Bericht wird erstellt/);
+  assert.match(waiting, /http-equiv="refresh"/);
+  assert.doesNotMatch(waiting, /Jetzt Bericht erstellen/);
+});
+
+test('the first report can be started as well', async (context) => {
+  const get = await open(context, { runs: new Runs() });
+  assert.match((await get('/')).body, /Es gibt noch keinen Bericht[^]*Jetzt Bericht erstellen/);
+});
+
+test('other web pages cannot start a report', async (context) => {
+  const runs = new Runs();
+  const get = await open(context, { runs });
+  for (const token of ['', 'guessed', 'x'.repeat(5_000)])
+    assert.equal((await get('/run', post(token))).status, 403);
+  assert.equal((await get('/run')).status, 404);
+  assert.ok(!runs.busy);
+});
+
+test('without the password no report can be started', async (context) => {
+  const runs = new Runs();
+  const get = await open(context, { password: 'secret', runs });
+  const headers = { authorization: `Basic ${Buffer.from(':secret').toString('base64')}` };
+  const token = tokenOf((await get('/', { headers })).body);
+  assert.notEqual(token, '');
+  assert.equal((await get('/run', post(token))).status, 401);
+  assert.ok(!runs.busy);
+  assert.equal((await get('/run', { ...post(token), headers })).status, 303);
+  assert.ok(runs.busy);
 });

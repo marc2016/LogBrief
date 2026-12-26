@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import { loadState } from '../src/compare.ts';
 import { parseConfig, type Secrets } from '../src/config.ts';
 import { type Loki, LokiError, type Sample } from '../src/loki.ts';
+import { failureReport } from '../src/report.ts';
 import { type RunOptions, runOnce } from '../src/run.ts';
-import { missedRun, serve } from '../src/serve.ts';
+import { missedRun, Runs, serve } from '../src/serve.ts';
 import { listReports, saveReport } from '../src/storage.ts';
 import { answered, fakeClaude, fine, temporary } from './helpers.ts';
 
@@ -189,4 +190,60 @@ test('serving runs on time, makes up for a missed run and repeats what was not s
     },
   });
   assert.deepEqual(ran, [start + 2 * day, start + 2 * day + 3_600, start + 2 * day + 3_600 + 900]);
+});
+
+/** Lets the service run until the clock shows `end`, with a request at each of these times. */
+async function serveUntil(end: number, asked: number[], arrived: (now: number) => boolean) {
+  const { config } = setUp('schedule: { timezone: UTC }');
+  const report = failureReport(config, start, { start: 0, end: start }, 'empty', []);
+  const runs = new Runs();
+  const stop = new AbortController();
+  const ran: number[] = [];
+  const accepted: boolean[] = [];
+  const open = [...asked];
+  let time = start;
+  await serve({
+    config,
+    runs,
+    signal: stop.signal,
+    log: () => {},
+    clock: () => time,
+    wait: async (milliseconds) => {
+      time += milliseconds / 1_000;
+      if (open.length > 0 && open[0]! <= time) {
+        open.shift();
+        accepted.push(runs.request(time));
+      }
+      if (time > end) stop.abort();
+    },
+    run: async (now) => {
+      ran.push(now - start);
+      assert.ok(runs.busy);
+      assert.equal(runs.request(now + 3_600), false, 'never two at the same time');
+      return { report, arrived: arrived(now - start) };
+    },
+  });
+  assert.ok(!runs.busy);
+  return { ran, accepted };
+}
+
+test('a report that somebody asks for comes at once, and the daily one stays', async () => {
+  // The daily run is at 07:00, an hour after the start.
+  const { ran, accepted } = await serveUntil(
+    start + 7_200,
+    [start + 600, start + 630, start + 660],
+    () => true,
+  );
+  assert.deepEqual(accepted, [true, false, true]);
+  assert.deepEqual(ran, [600, 660, 3_600]);
+});
+
+test('a report asked for that cannot be sent is not repeated', async () => {
+  const { ran } = await serveUntil(start + 7_200, [start + 600], (now) => now !== 600);
+  assert.deepEqual(ran, [600, 3_600]);
+});
+
+test('a report asked for replaces the repetition of a failed one', async () => {
+  const { ran } = await serveUntil(start + 7_200, [start + 3_900], (now) => now !== 3_600);
+  assert.deepEqual(ran, [3_600, 3_900]);
 });

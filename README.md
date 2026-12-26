@@ -89,7 +89,8 @@ For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
    docker compose up -d
    ```
 
-`docker compose exec logbrief logbrief run` makes and sends a report at once.
+The button in the web interface or `docker compose exec logbrief logbrief run` makes and sends a
+report at once.
 `docker compose pull && docker compose up -d` updates.
 
 ## Configuration
@@ -118,8 +119,11 @@ Secrets are only in `.env`; [`.env.example`](.env.example) lists them.
 ## Web interface
 
 With `web` in the configuration there is a small web interface on port 8080: the last report
-with what has to be done, all older ones, and the logs with their fields as columns. It only
-shows and changes nothing.
+with what has to be done, all older ones, and the logs with their fields as columns.
+
+The button on the start page makes a report at once and sends it like the daily one, which still
+comes at its time. Each one uses some of your Claude subscription or API credit. Nothing else can
+be changed there. Without a password, everybody who can open the page can also press the button.
 
 At first it can be reached only from the machine itself. For the home network, set in `.env`
 `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
