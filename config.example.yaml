@@ -1,0 +1,82 @@
+# LogBrief configuration. Copy it to config.yaml and adapt it. `logbrief check` tells
+# what is wrong and where. Secrets do not belong here but in .env.
+
+source:
+  url: http://loki:3100
+  # tenant: home             # X-Scope-OrgID, only if Loki uses several tenants
+  # timeout_seconds: 60
+  # These lines must exist in every period. If there are none, LogBrief reports that
+  # no logs arrive. Without it, the totals of all queries are used.
+  heartbeat: '{job="myapp"}'
+  # The most different values that LogBrief fetches per count. Not more than
+  # max_query_series in Loki (500 if not set there).
+  max_series: 500
+
+# Any number of queries. Loki does the counting, so there is no limit on the lines.
+queries:
+  - name: errors
+    title: Fehler
+    # Which lines: a LogQL log query, without counting.
+    logql: '{job="myapp"} |~ "(?i)error|fatal"'
+    # Which fields to read from a line. Either logfmt or regex. With regex, use one
+    # expression per field; a line without a field is still counted.
+    parse:
+      regex:
+        - 'component=(?P<component>\S+)'
+        - 'client=(?P<client>\S+)'
+    # Fields that Loki already has as labels, or that logql itself reads.
+    labels: [host]
+    count:
+      - by: [component]
+        title: Fehler je Komponente
+        top: 10 # how many are shown
+        new: mark # mark: marked as new, alert: at the top, ignore: not compared
+      - by: [host, client]
+        new: ignore
+
+schedule:
+  time: '07:00'
+  period: 24h
+  timezone: Europe/Berlin
+
+compare:
+  # 0: new is what the last run did not have. With 7, something counts as new only if
+  # it was not seen for seven days.
+  remember_days: 0
+
+# Devices and addresses that are not reported. Everything under match has to apply.
+known:
+  - label: Monitoring
+    match:
+      client: [192.168.1.10, 192.168.5.0/24]
+    # queries: [errors]      # only for these queries
+
+privacy:
+  # Which IP addresses Claude does not get to see: all, public, private, none or a list
+  # of networks. They are put back in the finished report.
+  replace: all
+  # keep: [192.168.1.1]      # never replaced
+
+claude:
+  model: sonnet
+  language: de # de or en, for the whole report
+  hints: |
+    myapp ist ein Webdienst im Heimnetz.
+
+# One or more. Without this section: ntfy.
+delivery:
+  ntfy: # NTFY_TOPIC and perhaps NTFY_TOKEN in .env
+    server: https://ntfy.sh
+  # email:                   # perhaps SMTP_USERNAME and SMTP_PASSWORD in .env
+  #   host: smtp.example.org
+  #   port: 587
+  #   security: starttls     # starttls, tls or none
+  #   from: logbrief@example.org
+  #   to: [me@example.org]
+  # webhook: {}              # WEBHOOK_URL and perhaps WEBHOOK_TOKEN in .env
+  # file:
+  #   directory: /reports
+
+storage:
+  directory: /data # last run and reports
+  keep_days: 90

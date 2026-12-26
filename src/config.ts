@@ -1,0 +1,370 @@
+// Reads config.yaml and the secrets from the environment, and names every mistake with
+// its place, so that a typo shows at the start and not in the middle of the night.
+import { readFileSync } from 'node:fs';
+import { BlockList, isIP } from 'node:net';
+import { LineCounter, parseDocument } from 'yaml';
+import { z } from 'zod';
+
+export class ConfigError extends Error {
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
+    super(problems.join('\n'));
+    this.name = 'ConfigError';
+    this.problems = problems;
+  }
+}
+
+/** Whether a text is an IP address or a network such as 192.168.0.0/16. */
+export function isNetwork(text: string): boolean {
+  const [address = '', prefix, ...rest] = text.split('/');
+  const version = isIP(address);
+  if (version === 0 || address.includes('%') || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128);
+}
+
+/** A list of networks that addresses can be checked against. */
+export function networkList(networks: readonly string[]): BlockList {
+  const list = new BlockList();
+  for (const network of networks) {
+    const [address = '', prefix] = network.split('/');
+    const type = isIP(address) === 6 ? 'ipv6' : 'ipv4';
+    if (prefix === undefined) list.addAddress(address, type);
+    else list.addSubnet(address, Number(prefix), type);
+  }
+  return list;
+}
+
+function isTimezone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The names of the named groups of a regular expression. */
+export function groupNames(regex: string): string[] {
+  return [...regex.matchAll(/\(\?P?<([A-Za-z_]\w*)>/g)].map((match) => match[1]!);
+}
+
+const text = z.string().trim().min(1);
+const field = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'must be a label name such as src');
+const httpUrl = z
+  .url({ protocol: /^https?$/, error: 'must be an address such as http://loki:3100' })
+  .refine((url) => !URL.canParse(url) || new URL(url).username === '', {
+    error: 'must not contain credentials, they belong in .env',
+  })
+  .transform((url) => url.replace(/\/+$/, ''));
+const network = z
+  .string()
+  .refine(isNetwork, 'must be an IP address or a network such as 192.168.0.0/16');
+const period = z
+  .string()
+  .regex(/^[1-9]\d{0,3}[hd]$/, 'must be a number of hours or days such as 24h or 7d')
+  .transform((value) => Number.parseInt(value, 10) * (value.endsWith('d') ? 86_400 : 3_600));
+
+const count = z.strictObject({
+  by: z.array(field).min(1),
+  title: text.optional(),
+  top: z.int().min(1).max(50).default(10),
+  new: z.enum(['mark', 'alert', 'ignore']).default('mark'),
+});
+
+const query = z.strictObject({
+  name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, 'must be lower case letters, digits, - and _'),
+  title: text.optional(),
+  logql: text,
+  parse: z
+    .union(
+      [
+        z.strictObject({
+          regex: z.union([text.transform((one) => [one]), z.array(text).min(1)]),
+        }),
+        z.strictObject({ logfmt: z.array(field).min(1) }),
+      ],
+      { error: 'must have either regex (one or a list) or logfmt (a list of fields)' },
+    )
+    .optional(),
+  labels: z.array(field).default([]),
+  count: z.array(count).default([]),
+});
+
+const matchValue = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1));
+
+const schema = z
+  .strictObject({
+    source: z.strictObject({
+      url: httpUrl,
+      tenant: text.optional(),
+      timeout_seconds: z.int().min(1).max(600).default(60),
+      heartbeat: text.optional(),
+      max_series: z.int().min(1).max(100_000).default(500),
+    }),
+    queries: z.array(query).min(1),
+    schedule: z
+      .strictObject({
+        time: z
+          .string()
+          .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time in quotes such as "07:00"')
+          .default('07:00'),
+        period: period.default(86_400),
+        timezone: z
+          .string()
+          .refine(isTimezone, 'must be a time zone such as Europe/Berlin')
+          .default('UTC'),
+      })
+      .prefault({}),
+    compare: z.strictObject({ remember_days: z.int().min(0).max(365).default(0) }).prefault({}),
+    known: z
+      .array(
+        z.strictObject({
+          label: text,
+          match: z
+            .record(
+              field,
+              z.union([matchValue.transform((one) => [one]), z.array(matchValue).min(1)]),
+            )
+            .refine((match) => Object.keys(match).length > 0, 'must name at least one field'),
+          queries: z.array(text).min(1).optional(),
+        }),
+      )
+      .default([]),
+    privacy: z
+      .strictObject({
+        replace: z
+          .union([z.enum(['all', 'public', 'private', 'none']), z.array(network)], {
+            error: 'must be all, public, private, none or a list of networks',
+          })
+          .default('all'),
+        keep: z.array(network).default([]),
+      })
+      .prefault({}),
+    claude: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        model: z
+          .string()
+          .regex(/^[A-Za-z0-9][\w.:@[\]-]*$/, 'must be a model such as sonnet')
+          .default('sonnet'),
+        language: z.enum(['de', 'en']).default('en'),
+        hints: z.string().trim().default(''),
+        timeout_seconds: z.int().min(10).max(3_600).default(300),
+      })
+      .prefault({}),
+    delivery: z
+      .strictObject({
+        ntfy: z.strictObject({ server: httpUrl.default('https://ntfy.sh') }).optional(),
+        email: z
+          .strictObject({
+            host: text,
+            port: z.int().min(1).max(65_535).default(587),
+            security: z.enum(['starttls', 'tls', 'none']).default('starttls'),
+            from: z.email(),
+            to: z.array(z.email()).min(1),
+          })
+          .optional(),
+        webhook: z.strictObject({}).optional(),
+        file: z.strictObject({ directory: text }).optional(),
+      })
+      .refine((channels) => Object.values(channels).some((channel) => channel !== undefined), {
+        error: 'must name at least one of ntfy, email, webhook and file',
+      })
+      .default({ ntfy: { server: 'https://ntfy.sh' } }),
+    storage: z
+      .strictObject({
+        directory: text.default('/data'),
+        keep_days: z.int().min(1).max(3_650).default(90),
+      })
+      .prefault({}),
+  })
+  .superRefine((config, context) => {
+    const problem = (path: (string | number)[], message: string) =>
+      context.addIssue({ code: 'custom', path, message });
+    const names = new Set<string>();
+    config.queries.forEach((entry, q) => {
+      if (names.has(entry.name)) problem(['queries', q, 'name'], `"${entry.name}" is used twice`);
+      names.add(entry.name);
+      const fields = queryFields(entry);
+      if (entry.parse && 'regex' in entry.parse) {
+        entry.parse.regex.forEach((regex) => {
+          if (groupNames(regex).length === 0)
+            problem(['queries', q, 'parse', 'regex'], 'needs a named group such as (?P<src>\\S+)');
+        });
+      }
+      const groupings = new Set<string>();
+      entry.count.forEach((one, c) => {
+        one.by.forEach((name, b) => {
+          if (!fields.includes(name))
+            problem(
+              ['queries', q, 'count', c, 'by', b],
+              `"${name}" is no field of this query (it has ${fields.join(', ') || 'none'}); ` +
+                'read it under parse, or name it under labels if Loki already has it',
+            );
+        });
+        const grouping = one.by.join(',');
+        if (new Set(one.by).size < one.by.length || groupings.has(grouping))
+          problem(['queries', q, 'count', c, 'by'], `counts "${grouping}" twice`);
+        groupings.add(grouping);
+      });
+    });
+    config.known.forEach((entry, k) => {
+      entry.queries?.forEach((name, n) => {
+        if (!names.has(name)) problem(['known', k, 'queries', n], `there is no query "${name}"`);
+      });
+      const wanted = Object.keys(entry.match);
+      const applies = config.queries.some(
+        (one) =>
+          (entry.queries?.includes(one.name) ?? true) &&
+          wanted.every((name) => queryFields(one).includes(name)),
+      );
+      if (!applies)
+        problem(['known', k, 'match'], `no query has the fields ${wanted.join(', ')} together`);
+    });
+  });
+
+export type Config = z.output<typeof schema>;
+export type Query = Config['queries'][number];
+export type Count = Query['count'][number];
+export type Known = Config['known'][number];
+
+/** The fields that a query can count by. */
+export function queryFields(entry: Pick<Query, 'parse' | 'labels'>): string[] {
+  const parsed = !entry.parse
+    ? []
+    : 'regex' in entry.parse
+      ? entry.parse.regex.flatMap(groupNames)
+      : entry.parse.logfmt;
+  return [...new Set([...parsed, ...entry.labels])];
+}
+
+const secretName = /token|password|passwd|secret|api_?key|topic|username/i;
+
+function describe(issue: z.core.$ZodIssue): string {
+  if (issue.code === 'unrecognized_keys') {
+    return issue.keys
+      .map((key) =>
+        secretName.test(key)
+          ? `"${key}" does not belong here, secrets are set in .env`
+          : `unknown setting "${key}"`,
+      )
+      .join('; ');
+  }
+  if (issue.code === 'invalid_type' && issue.input === undefined && /undefined/.test(issue.message))
+    return 'is missing';
+  return issue.message;
+}
+
+/** Checks the text of a config.yaml. Throws a ConfigError that lists every problem. */
+export function parseConfig(source: string): Config {
+  const lines = new LineCounter();
+  const document = parseDocument(source, { lineCounter: lines });
+  if (document.errors.length > 0) {
+    throw new ConfigError(document.errors.map((error) => error.message.split('\n')[0]!));
+  }
+  const result = schema.safeParse(document.toJS() ?? {});
+  if (result.success) return result.data;
+  throw new ConfigError(
+    result.error.issues.map((issue) => {
+      const path = issue.path.filter((part) => typeof part !== 'symbol');
+      const place = path
+        .map((part, i) => (typeof part === 'number' ? `[${part}]` : i > 0 ? `.${part}` : part))
+        .join('');
+      // The line of the setting, or of the closest one around it that exists.
+      let line = '';
+      for (let depth = path.length; depth > 0 && line === ''; depth--) {
+        const node = document.getIn(path.slice(0, depth), true) as
+          { range?: [number, number, number] | null } | undefined;
+        if (node?.range) line = ` (line ${lines.linePos(node.range[0]).line})`;
+      }
+      return `${place || 'config'}${line}: ${describe(issue)}`;
+    }),
+  );
+}
+
+export interface Secrets {
+  claude: { variable: 'CLAUDE_CODE_OAUTH_TOKEN' | 'ANTHROPIC_API_KEY'; value: string } | undefined;
+  loki: { token?: string; username?: string; password?: string };
+  ntfy: { topic: string; token?: string } | undefined;
+  smtp: { username: string; password: string } | undefined;
+  webhook: { url: string; token?: string } | undefined;
+}
+
+/** Takes the secrets that the configuration needs from the environment. */
+export function readSecrets(config: Config, env: NodeJS.ProcessEnv): Secrets {
+  const problems: string[] = [];
+  // An empty value, as left over from .env.example, counts as not set.
+  const get = (name: string) => env[name]?.trim() || undefined;
+  const pair = (first: string, second: string) => {
+    if ((get(first) === undefined) !== (get(second) === undefined))
+      problems.push(`${first} and ${second} must be set together`);
+  };
+
+  let claude: Secrets['claude'];
+  if (config.claude.enabled) {
+    const oauth = get('CLAUDE_CODE_OAUTH_TOKEN');
+    const key = get('ANTHROPIC_API_KEY');
+    if (oauth && key) {
+      problems.push('Set only one of CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY');
+    } else if (oauth) claude = { variable: 'CLAUDE_CODE_OAUTH_TOKEN', value: oauth };
+    else if (key) claude = { variable: 'ANTHROPIC_API_KEY', value: key };
+    else {
+      problems.push(
+        'CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY is missing',
+      );
+    }
+  }
+
+  pair('LOKI_USERNAME', 'LOKI_PASSWORD');
+  const loki: Secrets['loki'] = {
+    token: get('LOKI_TOKEN'),
+    username: get('LOKI_USERNAME'),
+    password: get('LOKI_PASSWORD'),
+  };
+  if (loki.token && loki.username) problems.push('Set either LOKI_TOKEN or LOKI_USERNAME');
+
+  let ntfy: Secrets['ntfy'];
+  if (config.delivery.ntfy) {
+    const topic = get('NTFY_TOPIC');
+    if (!topic) problems.push('NTFY_TOPIC is missing, delivery.ntfy needs it');
+    else if (!/^[-_A-Za-z0-9]{1,64}$/.test(topic))
+      problems.push('NTFY_TOPIC may only have letters, digits, - and _, at most 64');
+    else ntfy = { topic, token: get('NTFY_TOKEN') };
+  }
+
+  let smtp: Secrets['smtp'];
+  if (config.delivery.email) {
+    pair('SMTP_USERNAME', 'SMTP_PASSWORD');
+    const username = get('SMTP_USERNAME');
+    const password = get('SMTP_PASSWORD');
+    if (username && password) smtp = { username, password };
+  }
+
+  let webhook: Secrets['webhook'];
+  if (config.delivery.webhook) {
+    const url = get('WEBHOOK_URL');
+    if (!url || !/^https?:\/\//.test(url) || !URL.canParse(url))
+      problems.push('WEBHOOK_URL is missing or no web address, delivery.webhook needs it');
+    else webhook = { url, token: get('WEBHOOK_TOKEN') };
+  }
+
+  if (problems.length > 0) throw new ConfigError(problems);
+  return { claude, loki, ntfy, smtp, webhook };
+}
+
+/** Reads and checks the file, then the secrets that it needs. */
+export function loadConfig(
+  path: string,
+  env: NodeJS.ProcessEnv,
+): { config: Config; secrets: Secrets } {
+  let source: string;
+  try {
+    source = readFileSync(path, 'utf8');
+  } catch (error) {
+    throw new ConfigError([`Cannot read ${path}: ${(error as Error).message}`]);
+  }
+  const config = parseConfig(source);
+  return { config, secrets: readSecrets(config, env) };
+}

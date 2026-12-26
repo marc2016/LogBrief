@@ -1,0 +1,4 @@
+.agents/
+.claude/
+openspec/
+package-lock.json
