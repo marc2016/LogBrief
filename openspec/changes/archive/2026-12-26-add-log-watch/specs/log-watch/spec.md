@@ -46,6 +46,11 @@ restart, and SHALL repeat only a message that did not arrive.
 - **WHEN** no way of delivery works
 - **THEN** the message is tried again at the next check
 
+#### Scenario: No way of delivery
+
+- **WHEN** no way of delivery is configured
+- **THEN** the outage is remembered and shown on the start page, and nothing is repeated
+
 ### Requirement: Checked watch settings
 
 LogBrief SHALL refuse `watch` without `source.heartbeat`, and a `silence` shorter than two

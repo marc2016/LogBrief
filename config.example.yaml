@@ -75,10 +75,11 @@ claude:
   hints: |
     myapp ist ein Webdienst im Heimnetz.
 
-# One or more. Without this section: ntfy.
+# Any number of ways, all optional. Without one, the reports are only in the web interface.
 delivery:
-  ntfy: # NTFY_TOPIC and perhaps NTFY_TOKEN in .env
-    server: https://ntfy.sh
+  # pushover: {}             # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # ntfy:                    # NTFY_TOPIC and perhaps NTFY_TOKEN in .env
+  #   server: https://ntfy.sh
   # email:                   # perhaps SMTP_USERNAME and SMTP_PASSWORD in .env
   #   host: smtp.example.org
   #   port: 587

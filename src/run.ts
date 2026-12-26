@@ -36,14 +36,17 @@ export interface RunOptions {
 
 export interface RunResult {
   report: Report;
-  /** At least one way of delivery worked. */
+  /** At least one way of delivery worked, or none is configured and the report was saved. */
   arrived: boolean;
 }
 
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-/** Sends a report without saving it. Tells whether at least one way of delivery worked. */
+/**
+ * Sends a report without saving it. Tells whether at least one way of delivery worked, or
+ * there is none, so that nothing is tried again and again.
+ */
 export async function send(
   options: Pick<RunOptions, 'config' | 'secrets' | 'deliveryWaits' | 'log'>,
   report: Report,
@@ -52,7 +55,7 @@ export async function send(
   const delivered: Delivered[] = await deliver(report, config.delivery, secrets, deliveryWaits);
   for (const { channel, error } of delivered)
     log(error === undefined ? `Sent by ${channel}` : `Sending by ${channel} failed: ${error}`);
-  return delivered.some(({ error }) => error === undefined);
+  return delivered.length === 0 || delivered.some(({ error }) => error === undefined);
 }
 
 /** Sends a report that is not about logs, because something went wrong. */
@@ -66,15 +69,20 @@ async function finish(options: RunOptions, report: Report): Promise<RunResult> {
   const { config, now, log } = options;
   if (options.dryRun) return { report, arrived: false };
   const { directory, keep_days: keepDays } = config.storage;
+  let saved = true;
   try {
     saveReport(directory, report);
     removeOldReports(directory, now, keepDays);
   } catch (error) {
     // Sending is more important than keeping.
+    saved = false;
     log(`The report could not be saved: ${messageOf(error)}`);
     report.problems.push(texts[report.language].notSaved(messageOf(error)));
   }
-  return { report, arrived: await send(options, report) };
+  const arrived = await send(options, report);
+  const delivers = Object.values(config.delivery).some((channel) => channel !== undefined);
+  // Without a way of delivery, the saved report is all there is.
+  return { report, arrived: arrived && (delivers || saved) };
 }
 
 export async function runOnce(options: RunOptions): Promise<RunResult> {
