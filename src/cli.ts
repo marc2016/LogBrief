@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
+import { createAlertWatch } from './alerts.ts';
 import { claudeCode } from './claude-code.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { channelsOf } from './delivery.ts';
@@ -102,17 +103,17 @@ async function main(): Promise<number> {
   if (config.claude.enabled && secrets.claude)
     claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
   // Without repetition: the next check comes soon.
-  const watchLogs = createLogWatch({
-    ...options,
-    loki: createLoki(config.source, secrets.loki, []),
-  });
+  const watched = { ...options, loki: createLoki(config.source, secrets.loki, []) };
+  const watchLogs = createLogWatch(watched);
+  const watchAlerts = createAlertWatch(watched);
   await serve({
     config,
     log,
     signal: stop.signal,
     run: (at) => run({ ...options, now: at }),
     check: async (at) => {
-      await watchLogs(at);
+      // Without logs there is nothing new to find, and the message about that is enough.
+      if (await watchLogs(at)) await watchAlerts(at);
     },
   });
   return 0;

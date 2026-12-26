@@ -38,7 +38,7 @@ export function missedRun(config: Config, now: number): boolean {
 export interface ServeOptions {
   config: Config;
   run: (now: number) => Promise<RunResult>;
-  /** Called every `watch.every` seconds between the runs, if `watch` is configured. */
+  /** Called every `watch.every` seconds between the runs. */
   check?: (now: number) => Promise<void>;
   log: (message: string) => void;
   signal: AbortSignal;
@@ -69,7 +69,7 @@ export async function serve(options: ServeOptions): Promise<void> {
     due = clock();
   } else log(`Next run: ${show(due)} (${timezone})`);
 
-  const every = check && config.watch?.every;
+  const every = check && config.watch.every;
   let nextCheck = every === undefined ? Infinity : clock();
 
   while (!signal.aborted) {

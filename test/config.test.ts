@@ -160,9 +160,10 @@ test('watching needs a heartbeat and enough time', () => {
   const heartbeat = minimal.replace('queries:', `  heartbeat: '{job="app"}'\nqueries:`);
   assert.deepEqual(parseConfig(`${heartbeat}watch: { silence: 1h }`).watch, {
     every: 300,
+    alerts: true,
     silence: 3_600,
   });
-  assert.equal(parseConfig(heartbeat).watch, undefined);
+  assert.deepEqual(parseConfig(minimal).watch, { every: 300, alerts: true });
   assert.match(
     problems(() => parseConfig(`${minimal}watch: { silence: 1h }`))[0]!,
     /^watch\.silence \(line \d+\): needs source\.heartbeat/,

@@ -124,14 +124,16 @@ const schema = z
           .default('UTC'),
       })
       .prefault({}),
-    // Checks between the daily runs. Without this section there are none.
+    // Checks between the daily runs.
     watch: z
       .strictObject({
         every: minutes.prefault('5m'),
-        // For how long the heartbeat may have no lines.
-        silence: minutes,
+        // Whether new values of counts set to alert are sent at once.
+        alerts: z.boolean().default(true),
+        // For how long the heartbeat may have no lines. Without it, that is not checked.
+        silence: minutes.optional(),
       })
-      .optional(),
+      .prefault({}),
     compare: z.strictObject({ remember_days: z.int().min(0).max(365).default(0) }).prefault({}),
     known: z
       .array(
@@ -199,7 +201,7 @@ const schema = z
   .superRefine((config, context) => {
     const problem = (path: (string | number)[], message: string) =>
       context.addIssue({ code: 'custom', path, message });
-    if (config.watch) {
+    if (config.watch.silence !== undefined) {
       if (!config.source.heartbeat)
         problem(['watch', 'silence'], 'needs source.heartbeat, the lines that must always exist');
       if (config.watch.silence < 2 * config.watch.every)

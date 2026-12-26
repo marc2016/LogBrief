@@ -17,7 +17,7 @@ import {
   type ReportEntry,
 } from './report.ts';
 import { nextRun } from './schedule.ts';
-import { listReports, loadOutage, readReport } from './storage.ts';
+import { listReports, loadAlerts, loadOutage, readReport } from './storage.ts';
 import { linesQuery, quote } from './summary.ts';
 import { type Severity, type Status, texts } from './texts.ts';
 
@@ -311,7 +311,7 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
         .slice(0, 5)
         .map((name) => readReport(directory, name))
         .find((one) => one !== undefined);
-      const outage = config.watch && loadOutage(directory);
+      const outage = config.watch.silence !== undefined && loadOutage(directory);
       const warning =
         outage &&
         html`<section class="card edge attention">
@@ -319,10 +319,14 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
           <h1>${t.emptyHeadline}</h1>
           <p>${outageText(config, outage)}</p>
         </section>`;
+      // Sent since that report, which may say that all is fine.
+      const alerts = config.watch.alerts
+        ? loadAlerts(directory).alerts.filter((one) => one.time > (report?.created ?? 0))
+        : [];
       return page(
         w.current,
         path,
-        html`${warning ?? ''}${report ? reportView(report, next) : html`<p class="card">${w.noReport} ${next}</p>`}`,
+        html`${warning || ''}${notable(w.newSince, 'attention', alerts)}${report ? reportView(report, next) : html`<p class="card">${w.noReport} ${next}</p>`}`,
       );
     }
     if (path === '/reports') return page(w.reports, path, reports());

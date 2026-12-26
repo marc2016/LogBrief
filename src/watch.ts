@@ -14,8 +14,8 @@ export function createLogWatch(options: WatchOptions): (now: number) => Promise<
   const { config, loki, log } = options;
   const { heartbeat } = config.source;
   const { directory } = config.storage;
-  if (!config.watch || !heartbeat) return async () => true;
   const { silence } = config.watch;
+  if (silence === undefined || !heartbeat) return async () => true;
 
   let outage = loadOutage(directory);
   let lastCheck = -Infinity;

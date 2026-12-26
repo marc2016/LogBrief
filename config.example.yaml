@@ -30,7 +30,7 @@ queries:
       - by: [component]
         title: Fehler je Komponente
         top: 10 # how many are shown
-        new: mark # mark: marked as new, alert: at the top, ignore: not compared
+        new: mark # mark: marked as new, alert: at the top and sent at once, ignore: not compared
       - by: [host, client]
         new: ignore
 
@@ -44,12 +44,15 @@ schedule:
   period: 24h
   timezone: Europe/Berlin
 
-# Checks between the daily runs. If the heartbeat had no lines for the time silence, or Loki
-# could not be read for that long, a message comes at once, and another one when logs arrive
-# again. Only useful if so much time without a line is never normal.
-# watch:
-#   every: 5m                # how often: minutes (m) or hours (h)
-#   silence: 1h              # at least twice as long as every
+# Checks between the daily runs.
+watch:
+  every: 5m # how often: minutes (m) or hours (h)
+  # New values of counts with new: alert are sent at once, each one once a day at most.
+  alerts: true
+  # If the heartbeat had no lines for this time, or Loki could not be read for that long, a
+  # message comes, and another one when logs arrive again. Only useful if so much time without
+  # a line is never normal. At least twice as long as every.
+  # silence: 1h
 
 compare:
   # 0: new is what the last run did not have. With 7, something counts as new only if
