@@ -87,8 +87,8 @@ Freigaben: 81 (vorher: 90)
 
 Geblockt: 1.234 (vorher: 1.000)
   Quelle
-  - Quelle 203.0.113.1 (1.200×)
-  - Quelle 203.0.113.2 (30×) [neu]
+  - 203.0.113.1 (1.200×)
+  - 203.0.113.2 (30×) [neu]
     und 1 weitere (1 neu)
 `,
   );

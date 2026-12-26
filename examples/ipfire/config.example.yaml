@@ -1,0 +1,115 @@
+# LogBrief for the firewall logs of IPFire. Copy to config.yaml and adapt it.
+# With a PPPoE line, the interface to the internet may be ppp0; red0 and ppp0 are both
+# covered below.
+
+source:
+  url: http://loki:3100
+  heartbeat: '{job="ipfire"}'
+  # Far more addresses knock on the door than the 500 that Loki allows by default. Must not
+  # be higher than max_query_series in loki.yaml.
+  max_series: 20000
+
+queries:
+  # What gets in from the outside. IPFire logs a forwarded connection twice, as DNAT and as
+  # FORWARDFW, so only FORWARDFW counts.
+  - name: forwards
+    title: Weiterleitungen von außen
+    logql: '{job="ipfire"} |= "FORWARDFW" |~ "IN=(red0|ppp0) "'
+    parse:
+      regex:
+        - ' SRC=(?P<src>\S+)'
+        - ' DST=(?P<dst>\S+)'
+        - ' PROTO=(?P<proto>\S+)'
+        - ' DPT=(?P<dpt>\d+)'
+    count:
+      # Every combination that was not there before goes to the top of the report.
+      - by: [proto, dpt, dst]
+        title: Freigabe von außen
+        top: 20
+        new: alert
+      - by: [src]
+        new: ignore
+
+  # Access from the outside to the firewall itself, for example to its VPN.
+  - name: firewall-access
+    title: Zugriffe von außen auf die Firewall
+    logql: '{job="ipfire"} |= "INPUTFW" |~ "IN=(red0|ppp0) "'
+    parse:
+      regex:
+        - ' SRC=(?P<src>\S+)'
+        - ' PROTO=(?P<proto>\S+)'
+        - ' DPT=(?P<dpt>\d+)'
+    count:
+      - by: [proto, dpt]
+        title: Offener Port der Firewall
+        top: 20
+        new: alert
+
+  - name: blocked
+    title: Von außen geblockt
+    logql: '{job="ipfire"} |~ "DROP|REJECT|BLKLST" |~ "IN=(red0|ppp0) "'
+    parse:
+      regex:
+        - ' SRC=(?P<src>\S+)'
+        - ' PROTO=(?P<proto>\S+)'
+        - ' DPT=(?P<dpt>\d+)'
+    count:
+      - by: [src]
+        new: ignore # other scanners every day
+      - by: [proto, dpt]
+        title: Ziel der Versuche
+        new: ignore
+
+  # Own devices that wanted to do something they may not. New ones are worth a look.
+  - name: blocked-inside
+    title: Von innen geblockt
+    logql: '{job="ipfire"} |~ "DROP|REJECT|BLKLST" |~ "IN=(green0|blue0|orange0) "'
+    parse:
+      regex:
+        - ' SRC=(?P<src>\S+)'
+        - ' DST=(?P<dst>\S+)'
+        - ' PROTO=(?P<proto>\S+)'
+        - ' DPT=(?P<dpt>\d+)'
+    count:
+      - by: [src, proto, dpt]
+        title: Gerät und Port
+      - by: [dst]
+        new: ignore
+
+field_names:
+  src: Quelle
+  dst: Ziel
+  proto: Protokoll
+  dpt: Port
+
+schedule:
+  time: '07:00'
+  period: 24h
+  timezone: Europe/Berlin
+
+compare:
+  # A port forwarding only shows when somebody uses it. One that was used within the last
+  # seven days is not reported as new again.
+  remember_days: 7
+
+known: []
+  # - label: Fernseher, fragt ständig nach Google-DNS
+  #   match: { src: 192.168.1.50, dpt: 53 }
+  #   queries: [blocked-inside]
+
+privacy:
+  replace: all
+
+claude:
+  model: sonnet
+  language: de
+  hints: |
+    Die Logs stammen von einer IPFire-Firewall in einem Heimnetz.
+    Rot ist das Internet, Grün das Heimnetz, Blau das WLAN, Orange die DMZ.
+
+delivery:
+  ntfy:
+    server: https://ntfy.sh
+
+web:
+  port: 8080

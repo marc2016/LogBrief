@@ -1,0 +1,73 @@
+# A start for the logs of a Linux server: logins by SSH, a web server and errors of
+# services. Copy to config.yaml next to compose.yaml and adapt the selectors in braces to
+# the labels in your Loki. Every query can be tried out in Grafana under Explore.
+
+source:
+  url: http://loki:3100
+  max_series: 500
+
+queries:
+  - name: ssh-logins
+    title: SSH-Anmeldungen
+    logql: '{unit="ssh.service"} |= "Accepted"'
+    parse:
+      regex:
+        - 'Accepted \S+ for (?P<user>\S+)'
+        - ' from (?P<client>\S+) port'
+    labels: [host]
+    count:
+      # A login by a user or from an address that was not there before is on top.
+      - by: [host, user, client]
+        title: Anmeldung
+        new: alert
+
+  - name: ssh-failures
+    title: Abgelehnte SSH-Anmeldungen
+    logql: '{unit="ssh.service"} |~ "Failed|Invalid user"'
+    parse:
+      regex: ' from (?P<client>\S+) port'
+    count:
+      - by: [client]
+        new: ignore
+
+  - name: web-errors
+    title: Fehler des Webservers
+    # Lines such as: status=502 path=/api client=192.0.2.1
+    logql: '{job="web"} |~ "status=5[0-9][0-9]"'
+    parse:
+      logfmt: [status, path]
+    count:
+      - by: [status, path]
+
+  - name: service-errors
+    title: Fehler der Dienste
+    logql: '{job="journal"} |~ "(?i)error|failed|fatal"'
+    # Nothing to parse: these are labels in Loki.
+    labels: [host, unit]
+    count:
+      - by: [host, unit]
+
+field_names:
+  host: Rechner
+  user: Benutzer
+  client: Client
+  path: Pfad
+  unit: Dienst
+
+schedule:
+  time: '07:00'
+  timezone: Europe/Berlin
+
+compare:
+  remember_days: 30
+
+claude:
+  model: sonnet
+  language: de
+
+delivery:
+  ntfy:
+    server: https://ntfy.sh
+
+web:
+  port: 8080

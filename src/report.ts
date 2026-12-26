@@ -230,13 +230,20 @@ const shownNotable = 20;
 export function renderText(report: Report): string {
   const t = texts[report.language];
   const { number, time } = formatters(report);
-  const entry = ({ fields, count }: ReportEntry) =>
-    `${fields.map(([name, value]) => `${name} ${value}`).join(', ')} (${number(count)}×)`;
+  // Under the heading "Source", the word does not have to be in front of every address.
+  const entry = ({ fields, count }: ReportEntry, title: string) => {
+    const [first] = fields;
+    const values =
+      fields.length === 1 && first![0] === title
+        ? first![1]
+        : fields.map(([name, value]) => `${name} ${value}`).join(', ');
+    return `${values} (${number(count)}×)`;
+  };
   const notable = (heading: string, mark: string, list: Notable[]) => {
     const titles = [...new Set(list.map(({ title }) => title))];
     return titles.map((title) => {
       const all = list.filter((one) => one.title === title);
-      const lines = all.slice(0, shownNotable).map((one) => `${mark} ${entry(one)}`);
+      const lines = all.slice(0, shownNotable).map((one) => `${mark} ${entry(one, title)}`);
       if (all.length > shownNotable) lines.push(`  ${t.more(number(all.length - shownNotable))}`);
       return [`${heading}: ${title}`, ...lines].join('\n');
     });
@@ -276,7 +283,7 @@ export function renderText(report: Report): string {
       if (count.entries.length === 0) continue;
       lines.push(`  ${count.title}`);
       for (const one of count.entries)
-        lines.push(`  - ${entry(one)}${one.isNew ? ` [${t.newMark}]` : ''}`);
+        lines.push(`  - ${entry(one, count.title)}${one.isNew ? ` [${t.newMark}]` : ''}`);
       const rest = count.different - count.entries.length;
       if (rest > 0) {
         const news = count.otherNew > 0 ? ` (${number(count.otherNew)} ${t.newMark})` : '';

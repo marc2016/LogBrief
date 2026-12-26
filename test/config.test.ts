@@ -40,9 +40,16 @@ test('a minimal configuration gets the defaults of the specification', () => {
   assert.equal(config.queries[0]!.count[0]!.new, 'mark');
 });
 
-test('the example configuration is valid', () => {
-  const config = parseConfig(readFileSync('config.example.yaml', 'utf8'));
-  assert.equal(config.claude.language, 'de');
+test('the example configurations are valid', () => {
+  const files = [
+    'config.example.yaml',
+    'examples/ipfire/config.example.yaml',
+    'examples/generic/config.example.yaml',
+  ];
+  for (const file of files) {
+    const config = parseConfig(readFileSync(file, 'utf8'));
+    assert.equal(config.claude.language, 'de', file);
+  }
 });
 
 test('every mistake is named with its line', () => {
