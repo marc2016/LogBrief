@@ -1,0 +1,5 @@
+- [x] 1.1 Section `watch` with its checks, with tests
+- [x] 1.2 Regular checks in the loop of `serve`, with tests
+- [x] 1.3 Messages when logs stop and when they are back, with tests
+- [x] 1.4 The outage in the daily report and on the start page, with tests
+- [x] 1.5 Examples and README

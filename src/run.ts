@@ -11,11 +11,12 @@ import {
   draftReport,
   failureReport,
   finishReport,
+  outageText,
   type QueryFailure,
   type Report,
   summaryForClaude,
 } from './report.ts';
-import { removeOldReports, saveReport, statePath } from './storage.ts';
+import { loadOutage, removeOldReports, saveReport, statePath } from './storage.ts';
 import { countLines, type QueryResult, runQuery } from './summary.ts';
 import { texts } from './texts.ts';
 
@@ -39,7 +40,23 @@ export interface RunResult {
   arrived: boolean;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * Sends a report without saving it. Tells whether at least one way of delivery worked, or
+ * there is none, so that nothing is tried again and again.
+ */
+export async function send(
+  options: Pick<RunOptions, 'config' | 'secrets' | 'deliveryWaits' | 'log'>,
+  report: Report,
+): Promise<boolean> {
+  const { config, secrets, deliveryWaits, log } = options;
+  const delivered: Delivered[] = await deliver(report, config.delivery, secrets, deliveryWaits);
+  for (const { channel, error } of delivered)
+    log(error === undefined ? `Sent by ${channel}` : `Sending by ${channel} failed: ${error}`);
+  return delivered.length === 0 || delivered.some(({ error }) => error === undefined);
+}
 
 /** Sends a report that is not about logs, because something went wrong. */
 export async function reportFailure(options: RunOptions, error: unknown): Promise<RunResult> {
@@ -49,7 +66,7 @@ export async function reportFailure(options: RunOptions, error: unknown): Promis
 }
 
 async function finish(options: RunOptions, report: Report): Promise<RunResult> {
-  const { config, secrets, now, log } = options;
+  const { config, now, log } = options;
   if (options.dryRun) return { report, arrived: false };
   const { directory, keep_days: keepDays } = config.storage;
   let saved = true;
@@ -62,16 +79,10 @@ async function finish(options: RunOptions, report: Report): Promise<RunResult> {
     log(`The report could not be saved: ${messageOf(error)}`);
     report.problems.push(texts[report.language].notSaved(messageOf(error)));
   }
-  const delivered: Delivered[] = await deliver(
-    report,
-    config.delivery,
-    secrets,
-    options.deliveryWaits,
-  );
-  for (const { channel, error } of delivered)
-    log(error === undefined ? `Sent by ${channel}` : `Sending by ${channel} failed: ${error}`);
-  const arrived = delivered.length > 0 ? delivered.some(({ error }) => error === undefined) : saved;
-  return { report, arrived };
+  const arrived = await send(options, report);
+  const delivers = Object.values(config.delivery).some((channel) => channel !== undefined);
+  // Without a way of delivery, the saved report is all there is.
+  return { report, arrived: arrived && (delivers || saved) };
 }
 
 export async function runOnce(options: RunOptions): Promise<RunResult> {
@@ -99,6 +110,9 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
     }
     if (lines === 0) return finish(options, failureReport(config, now, window, 'empty', []));
   }
+
+  const outage = config.watch && loadOutage(config.storage.directory);
+  if (outage) problems.push(outageText(config, outage));
 
   const results: QueryResult[] = [];
   const failures: QueryFailure[] = [];

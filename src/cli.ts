@@ -8,6 +8,7 @@ import { createLoki } from './loki.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
 import { isAlive, serve } from './serve.ts';
+import { createLogWatch } from './watch.ts';
 import { startWeb } from './web.ts';
 
 const usage = `Usage: logbrief <command> [options]
@@ -100,7 +101,20 @@ async function main(): Promise<number> {
   // Ahead of the first report. If it fails, the next run tries again and reports it.
   if (config.claude.enabled && secrets.claude)
     claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
-  await serve({ config, log, signal: stop.signal, run: (at) => run({ ...options, now: at }) });
+  // Without repetition: the next check comes soon.
+  const watchLogs = createLogWatch({
+    ...options,
+    loki: createLoki(config.source, secrets.loki, []),
+  });
+  await serve({
+    config,
+    log,
+    signal: stop.signal,
+    run: (at) => run({ ...options, now: at }),
+    check: async (at) => {
+      await watchLogs(at);
+    },
+  });
   return 0;
 }
 

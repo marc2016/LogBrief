@@ -3,11 +3,31 @@ import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeWhole } from './compare.ts';
 import { reportName } from './delivery.ts';
-import type { Report } from './report.ts';
+import type { Outage, Report } from './report.ts';
 
 const reportFile = /^(\d{4}-\d{2}-\d{2}_\d{4})\.json$/;
 
 export const statePath = (directory: string) => join(directory, 'state.json');
+
+// Apart from the state, which another process may write during `logbrief run`.
+const watchPath = (directory: string) => join(directory, 'watch.json');
+
+/** The outage of the logs that was reported and still goes on, if there is one. */
+export function loadOutage(directory: string): Outage | undefined {
+  try {
+    const { outage } = JSON.parse(readFileSync(watchPath(directory), 'utf8')) as {
+      outage?: Outage;
+    };
+    return typeof outage?.since === 'number' ? { since: outage.since } : undefined;
+  } catch {
+    // Not there yet, or broken: at worst, an outage is reported a second time.
+    return undefined;
+  }
+}
+
+export function saveOutage(directory: string, outage: Outage | undefined): void {
+  writeWhole(watchPath(directory), JSON.stringify({ version: 1, outage }));
+}
 
 export function saveReport(directory: string, report: Report): void {
   writeWhole(join(directory, 'reports', `${reportName(report)}.json`), JSON.stringify(report));
