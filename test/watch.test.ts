@@ -178,3 +178,16 @@ test('serving checks regularly and before a run, and survives a failing check', 
   });
   assert.deepEqual(happened, ['check 0', 'check 5', 'check 10', 'run 10', 'check 15']);
 });
+
+test('without a way of delivery the outage is remembered and not repeated', async () => {
+  const { lines, options, config, data } = setUp();
+  lines((at) => at <= 0 || at > 100);
+  config.delivery = {};
+  const logged: string[] = [];
+  const check = createLogWatch({ ...options, log: (message) => logged.push(message) });
+  await checks(check, 0, 95);
+  assert.deepEqual(loadOutage(data), { since: start });
+  await checks(check, 100, 150);
+  assert.equal(loadOutage(data), undefined);
+  assert.deepEqual(logged, ['No logs arrive', 'Logs arrive again']);
+});

@@ -8,7 +8,8 @@ import type { Config, Secrets } from './config.ts';
 import { type Report, renderText, reportTitle } from './report.ts';
 import { type Status, texts } from './texts.ts';
 
-export type Channel = 'ntfy' | 'email' | 'webhook' | 'file';
+const allChannels = ['pushover', 'ntfy', 'email', 'webhook', 'file'] as const;
+export type Channel = (typeof allChannels)[number];
 
 export interface Delivered {
   channel: Channel;
@@ -19,14 +20,31 @@ export interface Delivered {
 const timeout = 30_000;
 // ntfy turns longer messages into an attachment, or refuses them.
 const ntfyLimit = 4_096;
+const pushoverUrl = 'https://api.pushover.net/1/messages.json';
+// Pushover counts characters, not bytes.
+const pushoverLimit = 1_024;
+const characters = (text: string) => [...text].length;
+
+/** The configured ways of delivery, possibly none. */
+export function channelsOf(config: Config['delivery']): Channel[] {
+  return allChannels.filter((name) => config[name]);
+}
+
+/** An answer that another attempt would not change. */
+class Refused extends Error {}
 
 /** Cuts a text at the end of a line so that it fits, and says so. */
-export function shorten(text: string, bytes: number, note: string): string {
-  if (Buffer.byteLength(text) <= bytes) return text;
-  const room = bytes - Buffer.byteLength(`\n${note}`);
+export function shorten(
+  text: string,
+  limit: number,
+  note: string,
+  size: (text: string) => number = Buffer.byteLength,
+): string {
+  if (size(text) <= limit) return text;
+  const room = limit - size(`\n${note}`);
   let short = '';
   for (const line of text.split('\n')) {
-    if (Buffer.byteLength(`${short}${line}\n`) > room) break;
+    if (size(`${short}${line}\n`) > room) break;
     short += `${line}\n`;
   }
   return `${short.trimEnd()}\n${note}`;
@@ -42,7 +60,12 @@ export function reportName(report: Pick<Report, 'created' | 'timezone'>): string
   return time.replace(' ', '_').replace(':', '');
 }
 
-async function post(url: string, body: unknown, token: string | undefined): Promise<void> {
+async function post(
+  url: string,
+  body: unknown,
+  token?: string,
+  finalErrors = false,
+): Promise<void> {
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -54,7 +77,10 @@ async function post(url: string, body: unknown, token: string | undefined): Prom
     signal: AbortSignal.timeout(timeout),
   });
   const answer = await response.text();
-  if (!response.ok) throw new Error(`answer ${response.status}: ${clean(answer)}`);
+  if (response.ok) return;
+  const message = `answer ${response.status}: ${clean(answer)}`;
+  if (finalErrors && response.status >= 400 && response.status < 500) throw new Refused(message);
+  throw new Error(message);
 }
 
 const ntfyLook: Record<Status, { priority: number; tags: string[] }> = {
@@ -63,6 +89,15 @@ const ntfyLook: Record<Status, { priority: number; tags: string[] }> = {
   attention: { priority: 4, tags: ['warning'] },
   critical: { priority: 5, tags: ['rotating_light'] },
   failed: { priority: 4, tags: ['x'] },
+};
+
+// 1 also sounds in the quiet hours. 2 would repeat until somebody confirms it.
+const pushoverPriority: Record<Status, number> = {
+  ok: 0,
+  unrated: 0,
+  attention: 1,
+  critical: 1,
+  failed: 1,
 };
 
 function sender(
@@ -74,6 +109,20 @@ function sender(
   const title = reportTitle(report);
   const text = renderText(report);
   switch (channel) {
+    case 'pushover':
+      // Pushover asks not to repeat what it refused, and blocks those who do.
+      return () =>
+        post(
+          pushoverUrl,
+          {
+            ...secrets.pushover!,
+            title,
+            message: shorten(text, pushoverLimit, texts[report.language].cut, characters),
+            priority: pushoverPriority[report.status],
+          },
+          undefined,
+          true,
+        );
     case 'ntfy':
       return () =>
         post(
@@ -134,6 +183,8 @@ function reason(error: unknown, secrets: Secrets): string {
   const { message, cause } = error as Error;
   let text = cause instanceof Error ? cause.message || message : message;
   for (const secret of [
+    secrets.pushover?.token,
+    secrets.pushover?.user,
     secrets.ntfy?.topic,
     secrets.ntfy?.token,
     secrets.smtp?.password,
@@ -150,9 +201,8 @@ export async function deliver(
   secrets: Secrets,
   waits: readonly number[] = [5_000, 30_000],
 ): Promise<Delivered[]> {
-  const channels = (['ntfy', 'email', 'webhook', 'file'] as const).filter((name) => config[name]);
   return Promise.all(
-    channels.map(async (channel): Promise<Delivered> => {
+    channelsOf(config).map(async (channel): Promise<Delivered> => {
       const send = sender(channel, report, config, secrets);
       for (let attempt = 0; ; attempt++) {
         try {
@@ -160,7 +210,8 @@ export async function deliver(
           return { channel };
         } catch (error) {
           const wait = waits[attempt];
-          if (wait === undefined) return { channel, error: reason(error, secrets) };
+          if (wait === undefined || error instanceof Refused)
+            return { channel, error: reason(error, secrets) };
           await sleep(wait);
         }
       }

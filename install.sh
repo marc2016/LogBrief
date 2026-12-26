@@ -332,10 +332,24 @@ ask_delivery() {
   email='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
   offer_keep configured
   menu "$(t 'Wie soll der Bericht ankommen?' 'How should the report arrive?')" ${keep[@]+"${keep[@]}"} \
+    pushover "$(t 'Aufs Handy mit Pushover' 'On the phone with Pushover')" \
     ntfy "$(t 'Aufs Handy mit ntfy' 'On the phone with ntfy')" \
     email "$(t 'Per E-Mail' 'By email')" \
-    webhook "$(t 'An einen Webhook' 'To a webhook')"
+    webhook "$(t 'An einen Webhook' 'To a webhook')" \
+    none "$(t 'Gar nicht, nur in der Web-Oberfläche' 'Not at all, only in the web interface')"
   case "$choice" in
+    none) delivery='delivery: {}' ;;
+    pushover)
+      delivery='delivery:
+  pushover: {}'
+      say 'Den Token gibt es für eine eigene Anwendung: https://pushover.net/apps/build' \
+        'The token is that of an application of your own: https://pushover.net/apps/build'
+      ask_secret "$(t 'Token der Anwendung (wird nicht angezeigt)' 'Token of the application (not shown)')"
+      set_env PUSHOVER_TOKEN "$answer"
+      say 'Der Benutzerschlüssel steht nach dem Anmelden auf https://pushover.net' \
+        'The user key is on https://pushover.net after signing in'
+      ask_secret "$(t 'Benutzerschlüssel (wird nicht angezeigt)' 'User key (not shown)')"
+      set_env PUSHOVER_USER "$answer" ;;
     ntfy)
       ask "$(t 'ntfy-Server' 'ntfy server')" https://ntfy.sh "^https?://[^[:space:]'\"@]+\$" \
         "$(t 'Bitte eine Adresse wie https://ntfy.sh eingeben.' 'Please enter an address such as https://ntfy.sh.')"

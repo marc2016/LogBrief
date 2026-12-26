@@ -35,7 +35,7 @@ test('a minimal configuration gets the defaults of the specification', () => {
   const config = parseConfig(minimal);
   assert.equal(config.source.url, 'http://loki:3100');
   assert.deepEqual(config.schedule, { time: '07:00', period: 86_400, timezone: 'UTC' });
-  assert.deepEqual(config.delivery, { ntfy: { server: 'https://ntfy.sh' } });
+  assert.deepEqual(config.delivery, {});
   assert.equal(config.privacy.replace, 'all');
   assert.equal(config.queries[0]!.count[0]!.new, 'mark');
 });
@@ -103,7 +103,7 @@ test('known entries need a query that has their fields', () => {
 });
 
 test('secrets come from the environment', () => {
-  const config = parseConfig(minimal);
+  const config = parseConfig(`${minimal}delivery: { ntfy: {} }\n`);
   const secrets = readSecrets(config, { ANTHROPIC_API_KEY: 'k', NTFY_TOPIC: 't', NTFY_TOKEN: '' });
   assert.deepEqual(secrets.claude, { variable: 'ANTHROPIC_API_KEY', value: 'k' });
   assert.deepEqual(secrets.ntfy, { topic: 't', token: undefined });
@@ -119,6 +119,30 @@ test('secrets come from the environment', () => {
     )[0]!,
     /only one/,
   );
+});
+
+test('every way of delivery is optional', () => {
+  const config = parseConfig(`${minimal}delivery:\n  # pushover: {}\n`);
+  assert.deepEqual(config.delivery, {});
+  readSecrets(config, { ANTHROPIC_API_KEY: 'k' });
+});
+
+test('Pushover needs a token and a user key', () => {
+  const config = parseConfig(`${minimal}delivery: { pushover: {} }\n`);
+  const [token, user] = ['a'.repeat(30), 'u'.repeat(30)];
+  const env = { ANTHROPIC_API_KEY: 'k', PUSHOVER_TOKEN: token };
+  assert.deepEqual(readSecrets(config, { ...env, PUSHOVER_USER: user }).pushover, { token, user });
+  assert.deepEqual(
+    problems(() => readSecrets(config, env)),
+    ['PUSHOVER_USER is missing, delivery.pushover needs it'],
+  );
+  const [wrong] = problems(() => readSecrets(config, { ...env, PUSHOVER_USER: 'me@example.org' }));
+  assert.match(wrong!, /^PUSHOVER_USER must be the 30 letters/);
+  assert.ok(!wrong!.includes('example.org'));
+  const [misplaced] = problems(() =>
+    parseConfig(`${minimal}delivery: { pushover: { user: ${user} } }\n`),
+  );
+  assert.match(misplaced!, /secrets are set in \.env/);
 });
 
 test('a missing file is a configuration problem', () => {

@@ -4,7 +4,7 @@ From the syslog of an [IPFire](https://www.ipfire.org) firewall to the morning r
 takes the logs, Loki keeps them for 31 days, Grafana shows them, LogBrief reports.
 
 ```
-IPFire ──syslog──▶ Alloy ──▶ Loki ──▶ LogBrief ──▶ ntfy, web interface
+IPFire ──syslog──▶ Alloy ──▶ Loki ──▶ LogBrief ──▶ web interface, Pushover, …
                                └────▶ Grafana
 ```
 
@@ -22,9 +22,11 @@ with step 4. By hand:
    cp .env.example .env
    ```
 
-2. Fill in `.env`: the token from `claude setup-token`, an ntfy topic that cannot be guessed,
-   and `GRAFANA_PASSWORD`. To open the web interface and Grafana from other devices, set
-   `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password.
+2. Fill in `.env`: the token from `claude setup-token`, and `GRAFANA_PASSWORD`. If the
+   report should also come to your phone, set `PUSHOVER_TOKEN` and `PUSHOVER_USER` and switch
+   on `pushover` under `delivery` in `config.yaml`. To open the web
+   interface and Grafana from other devices, set `WEB_BIND` to the address of the machine and
+   `WEB_PASSWORD` to a password.
 3. Start it: `docker compose up -d`
 4. In IPFire under _Logs → Log Settings_, switch on remote logging, with the address of the
    machine and UDP.
