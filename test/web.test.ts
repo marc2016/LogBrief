@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
+import type { AlertState } from '../src/alerts.ts';
 import { parseConfig } from '../src/config.ts';
 import type { LokiLines } from '../src/loki.ts';
 import type { Report } from '../src/report.ts';
 import { Runs } from '../src/serve.ts';
-import { saveReport } from '../src/storage.ts';
+import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { createWeb } from '../src/web.ts';
 import { temporary } from './helpers.ts';
 
@@ -49,11 +50,19 @@ function report(more: Partial<Report> = {}): Report {
 
 async function open(
   context: TestContext,
-  options: { password?: string; reports?: Report[]; lines?: LokiLines['lines']; runs?: Runs } = {},
+  options: {
+    password?: string;
+    reports?: Report[];
+    lines?: LokiLines['lines'];
+    outage?: number;
+    runs?: Runs;
+    alerts?: AlertState['alerts'];
+  } = {},
 ) {
   const directory = temporary();
   const config = parseConfig(`
-source: { url: 'http://loki:3100' }
+source: { url: 'http://loki:3100', heartbeat: '{job="fw"}' }
+watch: { silence: 1h }
 queries:
   - { name: blocked, title: Geblockt, logql: '{job="fw"}', parse: { regex: 'SRC=(?P<src>\\S+)' } }
 field_names: { src: Quelle }
@@ -63,6 +72,9 @@ storage: { directory: ${directory} }
 web: {}
 `);
   for (const one of options.reports ?? []) saveReport(directory, one);
+  if (options.alerts)
+    saveAlerts(config.storage.directory, { version: 1, sent: {}, alerts: options.alerts });
+  if (options.outage) saveOutage(directory, { since: options.outage });
   const server = createWeb({
     config,
     password: options.password,
@@ -233,4 +245,33 @@ test('without the password no report can be started', async (context) => {
   assert.ok(!runs.busy);
   assert.equal((await get('/run', { ...post(token), headers })).status, 303);
   assert.ok(runs.busy);
+});
+
+test('the start page puts missing logs above a report that was fine', async (context) => {
+  const get = await open(context, { reports: [report()], outage: created + 1_800 });
+  const { body } = await get('/');
+  const warning = body.indexOf('Seit etwa 02.01., 07:30 kommen keine Logs mehr an.');
+  assert.ok(warning > 0 && warning < body.indexOf('Alles ruhig'));
+  const fine = await open(context, { reports: [report()] });
+  assert.ok(!(await fine('/')).body.includes('kommen keine Logs'));
+});
+
+test('the start page puts alerts since the last report above it', async (context) => {
+  const alert = (port: string, time: number) => ({
+    time,
+    title: 'Freigabe',
+    fields: [['Port', port]] as [string, string][],
+    count: 1,
+    isNew: true,
+  });
+  const alerts = [
+    alert('8022', created - 60),
+    alert('9022', created + 1_800),
+    alert(evil, created + 1_800),
+  ];
+  const get = await open(context, { reports: [report()], alerts });
+  const { body } = await get('/');
+  const shown = body.indexOf('Neu seit dem letzten Bericht: Freigabe');
+  assert.ok(shown > 0 && shown < body.indexOf('Alles ruhig'));
+  assert.ok(body.includes('9022') && !body.includes('8022') && !body.includes(evil));
 });

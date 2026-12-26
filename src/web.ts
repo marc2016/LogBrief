@@ -11,13 +11,14 @@ import type { LokiLines } from './loki.ts';
 import {
   formatters,
   type Notable,
+  outageText,
   type Report,
   type ReportCount,
   type ReportEntry,
 } from './report.ts';
 import { nextRun } from './schedule.ts';
 import type { Runs } from './serve.ts';
-import { listReports, readReport } from './storage.ts';
+import { listReports, loadAlerts, loadOutage, readReport } from './storage.ts';
 import { linesQuery, quote } from './summary.ts';
 import { type Severity, type Status, texts } from './texts.ts';
 
@@ -341,15 +342,29 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
         .slice(0, 5)
         .map((name) => readReport(directory, name))
         .find((one) => one !== undefined);
+      const outage = config.watch.silence !== undefined && loadOutage(directory);
+      const warning =
+        outage &&
+        html`<section class="card edge attention">
+          ${state('attention', t.status.attention)}
+          <h1>${t.emptyHeadline}</h1>
+          <p>${outageText(config, outage)}</p>
+        </section>`;
+      // Sent since that report, which may say that all is fine.
+      const alerts = config.watch.alerts
+        ? loadAlerts(directory).alerts.filter((one) => one.time > (report?.created ?? 0))
+        : [];
       return page(
         w.current,
         path,
-        report
-          ? reportView(report, next, starter(busy))
-          : html`<section class="card">
-              <p>${w.noReport} ${next}</p>
-              ${starter(busy)}
-            </section>`,
+        html`${warning || ''}${notable(w.newSince, 'attention', alerts)}${
+          report
+            ? reportView(report, next, starter(busy))
+            : html`<section class="card">
+                <p>${w.noReport} ${next}</p>
+                ${starter(busy)}
+              </section>`
+        }`,
         busy,
       );
     }

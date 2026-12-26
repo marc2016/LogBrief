@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
+import { createAlertWatch } from './alerts.ts';
 import { claudeCode } from './claude-code.ts';
 import { ConfigError, loadConfig } from './config.ts';
+import { channelsOf } from './delivery.ts';
 import { createLoki } from './loki.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
 import { isAlive, Runs, serve } from './serve.ts';
+import { createLogWatch } from './watch.ts';
 import { startWeb } from './web.ts';
 
 const usage = `Usage: logbrief <command> [options]
@@ -65,8 +68,14 @@ async function main(): Promise<number> {
   const path = values.config ?? process.env.LOGBRIEF_CONFIG ?? 'config.yaml';
   const { config, secrets } = loadConfig(path, process.env);
   const options = { config, secrets, loki: createLoki(config.source, secrets.loki), log };
+  const channels = channelsOf(config.delivery);
+  const delivery =
+    channels.length > 0
+      ? `Reports are sent by ${channels.join(', ')}`
+      : `Reports are not sent, only kept${config.web ? ' and shown in the web interface' : ''}`;
   if (command === 'check') {
     console.log(`${path} is fine: ${config.queries.map((query) => query.name).join(', ')}`);
+    console.log(delivery);
     return 0;
   }
   if (command === 'run') {
@@ -84,6 +93,7 @@ async function main(): Promise<number> {
     });
   log(`LogBrief ${packageJson.version}`);
   const runs = new Runs();
+  log(delivery);
   if (config.web) {
     // Without repetition: somebody is waiting for the page.
     const loki = createLoki(config.source, secrets.loki, []);
@@ -93,12 +103,20 @@ async function main(): Promise<number> {
   // Ahead of the first report. If it fails, the next run tries again and reports it.
   if (config.claude.enabled && secrets.claude)
     claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
+  // Without repetition: the next check comes soon.
+  const watched = { ...options, loki: createLoki(config.source, secrets.loki, []) };
+  const watchLogs = createLogWatch(watched);
+  const watchAlerts = createAlertWatch(watched);
   await serve({
     config,
     runs,
     log,
     signal: stop.signal,
     run: (at) => run({ ...options, now: at }),
+    check: async (at) => {
+      // Without logs there is nothing new to find, and the message about that is enough.
+      if (await watchLogs(at)) await watchAlerts(at);
+    },
   });
   return 0;
 }

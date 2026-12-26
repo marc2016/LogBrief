@@ -80,6 +80,8 @@ export class Runs {
 export interface ServeOptions {
   config: Config;
   run: (now: number) => Promise<RunResult>;
+  /** Called every `watch.every` seconds between the runs. */
+  check?: (now: number) => Promise<void>;
   /** Where others ask for runs outside the schedule. */
   runs?: Runs;
   log: (message: string) => void;
@@ -93,7 +95,7 @@ const retryAfter = 15 * 60;
 const retries = 3;
 
 export async function serve(options: ServeOptions): Promise<void> {
-  const { config, run, log, signal } = options;
+  const { config, run, check, log, signal } = options;
   const runs = options.runs ?? new Runs();
   const clock = options.clock ?? (() => Math.floor(Date.now() / 1_000));
   const wait =
@@ -112,12 +114,24 @@ export async function serve(options: ServeOptions): Promise<void> {
     due = clock();
   } else log(`Next run: ${show(due)} (${timezone})`);
 
+  const every = check && config.watch.every;
+  let nextCheck = every === undefined ? Infinity : clock();
+
   while (!signal.aborted) {
     writeFileSync(aliveFile, '');
+    if (every !== undefined && nextCheck <= clock()) {
+      nextCheck = clock() + every;
+      try {
+        await check!(clock());
+      } catch (error) {
+        log(`The check failed: ${(error as Error).stack}`);
+      }
+    }
     const left = due - clock();
     if (left > 0 && !runs.requested) {
       // Short steps, because timers stand still while a machine sleeps.
-      await wait(Math.min(left, 30) * 1_000, AbortSignal.any([signal, runs.signal]));
+      const pause = Math.min(left, Math.max(nextCheck - clock(), 0), 30);
+      await wait(pause * 1_000, AbortSignal.any([signal, runs.signal]));
       continue;
     }
     const onlyAsked = left > 0;

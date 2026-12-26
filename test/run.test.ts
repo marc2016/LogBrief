@@ -98,6 +98,21 @@ test('what could not be sent is new again in the next run', async () => {
   assert.equal(next.report.alerts.length, 1);
 });
 
+test('without any delivery, a saved report counts as arrived', async () => {
+  const { directory, options, config } = setUp();
+  const at = (now: number, ports: string[]) => {
+    const one = options(now, lokiWith(ports));
+    one.config = { ...config, delivery: {} };
+    return one;
+  };
+  assert.equal((await runOnce(at(start, ['443']))).arrived, true);
+  const second = await runOnce(at(start + day, ['443', '22']));
+  assert.equal(second.report.alerts.length, 1);
+  assert.equal(listReports(config.storage.directory).length, 2);
+  assert.equal((await runOnce(at(start + 2 * day, ['443', '22']))).report.alerts.length, 0);
+  assert.ok(!existsSync(join(directory, 'sent')));
+});
+
 test('an empty Loki is reported and changes nothing that was remembered', async () => {
   const { options, config } = setUp();
   await runOnce(options(start, lokiWith(['443'])));
@@ -236,6 +251,43 @@ test('a report that somebody asks for comes at once, and the daily one stays', a
   );
   assert.deepEqual(accepted, [true, false, true]);
   assert.deepEqual(ran, [600, 660, 3_600]);
+});
+
+test('checks and runs asked for never happen at the same time', async () => {
+  const { config } = setUp('watch: { every: 5m }');
+  const report = failureReport(config, start, { start: 0, end: start }, 'empty', []);
+  const runs = new Runs();
+  const stop = new AbortController();
+  const events: string[] = [];
+  let time = start;
+  let checks = 0;
+  await serve({
+    config,
+    runs,
+    signal: stop.signal,
+    log: () => {},
+    clock: () => time,
+    wait: async (milliseconds) => {
+      time += milliseconds / 1_000;
+    },
+    check: async () => {
+      events.push('check');
+      if (++checks === 2) assert.ok(runs.request(time));
+      if (checks === 3) stop.abort();
+      await Promise.resolve();
+      events.push('checked');
+    },
+    run: async () => {
+      events.push('run');
+      await Promise.resolve();
+      events.push('ran');
+      return { report, arrived: true };
+    },
+  });
+  assert.deepEqual(events.slice(0, 8), [
+    ...['check', 'checked', 'check', 'checked'],
+    ...['run', 'ran', 'check', 'checked'],
+  ]);
 });
 
 test('a report asked for that cannot be sent is not repeated', async () => {

@@ -1,13 +1,52 @@
 // Keeps the reports and the state in the data directory.
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AlertState } from './alerts.ts';
 import { writeWhole } from './compare.ts';
 import { reportName } from './delivery.ts';
-import type { Report } from './report.ts';
+import type { Outage, Report } from './report.ts';
 
 const reportFile = /^(\d{4}-\d{2}-\d{2}_\d{4})\.json$/;
 
 export const statePath = (directory: string) => join(directory, 'state.json');
+
+// Apart from the state, which another process may write during `logbrief run`.
+const watchPath = (directory: string) => join(directory, 'watch.json');
+
+/** The outage of the logs that was reported and still goes on, if there is one. */
+export function loadOutage(directory: string): Outage | undefined {
+  try {
+    const { outage } = JSON.parse(readFileSync(watchPath(directory), 'utf8')) as {
+      outage?: Outage;
+    };
+    return typeof outage?.since === 'number' ? { since: outage.since } : undefined;
+  } catch {
+    // Not there yet, or broken: at worst, an outage is reported a second time.
+    return undefined;
+  }
+}
+
+export function saveOutage(directory: string, outage: Outage | undefined): void {
+  writeWhole(watchPath(directory), JSON.stringify({ version: 1, outage }));
+}
+
+// Written only by `logbrief serve`, like the outage.
+const alertsPath = (directory: string) => join(directory, 'alerts.json');
+
+/** What was checked and sent between the daily runs. */
+export function loadAlerts(directory: string): AlertState {
+  try {
+    const state = JSON.parse(readFileSync(alertsPath(directory), 'utf8')) as AlertState;
+    if (state.version === 1) return state;
+  } catch {
+    // Not there yet, or broken: at worst, something is sent a second time.
+  }
+  return { version: 1, sent: {}, alerts: [] };
+}
+
+export function saveAlerts(directory: string, state: AlertState): void {
+  writeWhole(alertsPath(directory), JSON.stringify(state));
+}
 
 export function saveReport(directory: string, report: Report): void {
   writeWhole(join(directory, 'reports', `${reportName(report)}.json`), JSON.stringify(report));

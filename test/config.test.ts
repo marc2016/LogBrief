@@ -35,7 +35,7 @@ test('a minimal configuration gets the defaults of the specification', () => {
   const config = parseConfig(minimal);
   assert.equal(config.source.url, 'http://loki:3100');
   assert.deepEqual(config.schedule, { time: '07:00', period: 86_400, timezone: 'UTC' });
-  assert.deepEqual(config.delivery, { ntfy: { server: 'https://ntfy.sh' } });
+  assert.deepEqual(config.delivery, {});
   assert.equal(config.privacy.replace, 'all');
   assert.equal(config.queries[0]!.count[0]!.new, 'mark');
 });
@@ -103,7 +103,7 @@ test('known entries need a query that has their fields', () => {
 });
 
 test('secrets come from the environment', () => {
-  const config = parseConfig(minimal);
+  const config = parseConfig(`${minimal}delivery: { ntfy: {} }\n`);
   const secrets = readSecrets(config, { ANTHROPIC_API_KEY: 'k', NTFY_TOPIC: 't', NTFY_TOKEN: '' });
   assert.deepEqual(secrets.claude, { variable: 'ANTHROPIC_API_KEY', value: 'k' });
   assert.deepEqual(secrets.ntfy, { topic: 't', token: undefined });
@@ -121,6 +121,30 @@ test('secrets come from the environment', () => {
   );
 });
 
+test('every way of delivery is optional', () => {
+  const config = parseConfig(`${minimal}delivery:\n  # pushover: {}\n`);
+  assert.deepEqual(config.delivery, {});
+  readSecrets(config, { ANTHROPIC_API_KEY: 'k' });
+});
+
+test('Pushover needs a token and a user key', () => {
+  const config = parseConfig(`${minimal}delivery: { pushover: {} }\n`);
+  const [token, user] = ['a'.repeat(30), 'u'.repeat(30)];
+  const env = { ANTHROPIC_API_KEY: 'k', PUSHOVER_TOKEN: token };
+  assert.deepEqual(readSecrets(config, { ...env, PUSHOVER_USER: user }).pushover, { token, user });
+  assert.deepEqual(
+    problems(() => readSecrets(config, env)),
+    ['PUSHOVER_USER is missing, delivery.pushover needs it'],
+  );
+  const [wrong] = problems(() => readSecrets(config, { ...env, PUSHOVER_USER: 'me@example.org' }));
+  assert.match(wrong!, /^PUSHOVER_USER must be the 30 letters/);
+  assert.ok(!wrong!.includes('example.org'));
+  const [misplaced] = problems(() =>
+    parseConfig(`${minimal}delivery: { pushover: { user: ${user} } }\n`),
+  );
+  assert.match(misplaced!, /secrets are set in \.env/);
+});
+
 test('a missing file is a configuration problem', () => {
   assert.match(problems(() => loadConfig('/nope.yaml', {}))[0]!, /Cannot read \/nope\.yaml/);
 });
@@ -130,4 +154,26 @@ test('networks and group names', () => {
   for (const bad of ['10.0.0.0/33', 'host', '10.0.0/8', '1.2.3.4/', '1.2.3.4/8/8'])
     assert.ok(!isNetwork(bad), bad);
   assert.deepEqual(groupNames('SRC=(?P<src>\\S+) (?:x)(?<dst>.)'), ['src', 'dst']);
+});
+
+test('watching needs a heartbeat and enough time', () => {
+  const heartbeat = minimal.replace('queries:', `  heartbeat: '{job="app"}'\nqueries:`);
+  assert.deepEqual(parseConfig(`${heartbeat}watch: { silence: 1h }`).watch, {
+    every: 300,
+    alerts: true,
+    silence: 3_600,
+  });
+  assert.deepEqual(parseConfig(minimal).watch, { every: 300, alerts: true });
+  assert.match(
+    problems(() => parseConfig(`${minimal}watch: { silence: 1h }`))[0]!,
+    /^watch\.silence \(line \d+\): needs source\.heartbeat/,
+  );
+  assert.match(
+    problems(() => parseConfig(`${heartbeat}watch: { every: 10m, silence: 15m }`))[0]!,
+    /twice as long/,
+  );
+  assert.match(
+    problems(() => parseConfig(`${heartbeat}watch: { silence: 1 hour }`))[0]!,
+    /such as 5m or 1h/,
+  );
 });

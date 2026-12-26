@@ -14,7 +14,7 @@ web: {}
 YAML
 chmod 644 "$work/config.yaml"
 options=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges
-  -v "$work/config.yaml:/config/config.yaml:ro" -e NTFY_TOPIC=x -e ANTHROPIC_API_KEY=x)
+  -v "$work/config.yaml:/config/config.yaml:ro" -e ANTHROPIC_API_KEY=x)
 
 echo "- does not run as root"
 [ "$(docker run --rm --entrypoint id "$image" -u)" = 1000 ]
@@ -24,7 +24,7 @@ echo "- names missing secrets"
 if output="$(docker run --rm -v "$work/config.yaml:/config/config.yaml:ro" "$image" check 2>&1)"; then
   echo "error: no complaint"; exit 1
 fi
-grep -q 'NTFY_TOPIC is missing' <<<"$output"
+grep -q 'ANTHROPIC_API_KEY is missing' <<<"$output"
 echo "- says that Loki cannot be reached"
 output="$(docker run --rm "${options[@]}" "$image" run --dry-run || true)"
 grep -q 'Loki cannot be reached' <<<"$output"

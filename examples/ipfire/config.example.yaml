@@ -87,6 +87,13 @@ schedule:
   period: 24h
   timezone: Europe/Berlin
 
+# New openings (new: alert) are sent at once. And a firewall always has something to log. If nothing arrives for an hour, a message comes at
+# once, and another one when it goes on.
+watch:
+  every: 5m
+  alerts: true
+  silence: 1h
+
 compare:
   # A port forwarding only shows when somebody uses it. One that was used within the last
   # seven days is not reported as new again.
@@ -107,9 +114,11 @@ claude:
     Die Logs stammen von einer IPFire-Firewall in einem Heimnetz.
     Rot ist das Internet, Grün das Heimnetz, Blau das WLAN, Orange die DMZ.
 
+# All optional. Without one, the reports are only in the web interface.
 delivery:
-  ntfy:
-    server: https://ntfy.sh
+  # pushover: {} # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # ntfy: # NTFY_TOPIC in .env
+  #   server: https://ntfy.sh
 
 web:
   port: 8080

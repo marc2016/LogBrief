@@ -51,7 +51,7 @@ export function nextWindow(now: number, period: number, lastEnd: number | undefi
   return { start: Math.max(lastEnd, now - Math.max(longest, period)), end: now };
 }
 
-const keyOf = (values: string[]) => JSON.stringify(values);
+export const keyOf = (values: string[]) => JSON.stringify(values);
 
 export function compare(
   result: QueryResult,

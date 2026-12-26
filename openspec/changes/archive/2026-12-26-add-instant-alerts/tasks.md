@@ -1,0 +1,5 @@
+- [x] 1.1 Find new values between the daily runs, with tests
+- [x] 1.2 Send each value once and lose none, with tests
+- [x] 1.3 Run it with the checks during the day, with a switch in the configuration
+- [x] 1.4 What was sent on the start page, with tests
+- [x] 1.5 README and examples

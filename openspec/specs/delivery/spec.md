@@ -8,23 +8,33 @@ How a finished report is sent.
 
 ### Requirement: Sending on all configured ways
 
-LogBrief SHALL send every report on each configured way: ntfy, email, webhook and file. It
-SHALL repeat failed attempts, and a way that fails SHALL NOT keep the others from sending.
+LogBrief SHALL send every report on each configured way: Pushover, ntfy, email, webhook and
+file. All of them are optional. It SHALL repeat failed attempts, and a way that fails SHALL NOT keep the others from sending.
 
 #### Scenario: One way fails
 
 - **WHEN** ntfy cannot be reached and a webhook is configured as well
 - **THEN** the webhook gets the report and the failure of ntfy is logged with its reason
 
-#### Scenario: A long report by ntfy
+#### Scenario: No way is configured
 
-- **WHEN** a report is longer than ntfy allows for a message
+- **WHEN** no way of delivery is configured
+- **THEN** LogBrief starts, keeps the reports for the web interface and counts a saved report as delivered
+
+#### Scenario: Pushover refuses a message
+
+- **WHEN** Pushover answers that the request itself is wrong
+- **THEN** the attempt is not repeated at once and the reason is logged without the token and the user key
+
+#### Scenario: A long report by Pushover or ntfy
+
+- **WHEN** a report is longer than the service allows for a message
 - **THEN** it is cut at the end of a line and says that it was shortened
 
 #### Scenario: Something needs attention
 
 - **WHEN** the status is "please have a look" or worse
-- **THEN** the ntfy message has a higher priority than on a quiet day
+- **THEN** the message by Pushover or ntfy has a higher priority than on a quiet day
 
 ### Requirement: No secrets on the way
 

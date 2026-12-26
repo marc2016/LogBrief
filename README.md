@@ -2,7 +2,7 @@
 
 A short report on your logs, every morning. LogBrief has Loki count what happened, compares
 it with the last run, lets Claude say in plain words whether something has to be done, and
-sends the result to your phone.
+sends the result to your phone if you like.
 
 ```
 LogBrief: Bitte ansehen
@@ -35,10 +35,16 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
 2. Known devices are left out. What was not there before is marked as new.
 3. IP addresses are replaced by placeholders.
 4. Claude Code (`claude -p`) rates this summary.
-5. The addresses are put back, and the report is saved and sent.
+5. The addresses are put back, and the report is saved and, if you set that up, sent.
 
-If Loki is empty or cannot be reached, you get a message about that. If Claude fails, the
+If Loki is empty or cannot be reached, you get a message about that. With `watch` it comes
+within the day: LogBrief then checks every few minutes whether logs still arrive, and tells you
+when they stop and when they are back. If Claude fails, the
 report comes without a rating.
+
+What is new in a count set to `new: alert`, such as a port that can be reached from the outside
+for the first time, does not wait for the next morning: the same checks send it at once. Claude
+is not asked for that; the next daily report has it again, with the rating.
 
 ## Getting started
 
@@ -77,8 +83,11 @@ For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
 
 1. Create a token with `claude setup-token` on a machine with Claude Code and put it into
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
-2. For ntfy, think of a topic that cannot be guessed, put it into `.env` as `NTFY_TOPIC`, and
-   subscribe to it in the ntfy app.
+2. If you want the report sent to you, choose how under `delivery` in `config.yaml`. For
+   Pushover, [create an application](https://pushover.net/apps/build), put its token into `.env`
+   as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. For ntfy, think of a topic that
+   cannot be guessed, put it there as `NTFY_TOPIC` and subscribe to it in the ntfy app. Without
+   any, the reports are only in the web interface.
 3. Adapt `config.yaml`: the address of Loki and your queries. Inside the container,
    `localhost` is the container itself, so use the name or address of the machine.
 4. Check it, try it and start it:
@@ -103,15 +112,18 @@ report at once.
 | `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count |
 | `field_names` | What the fields are called in the report                                             |
 | `schedule`    | Time, period and time zone                                                           |
+| `watch`       | Checks during the day: how often, new values (`alerts`), missing logs (`silence`)    |
 | `compare`     | For how many days something counts as seen                                           |
 | `known`       | Devices and addresses that are not reported                                          |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list |
 | `claude`      | Model, language of the report (`de`, `en`) and hints about your network              |
-| `delivery`    | `ntfy`, `email`, `webhook` and `file`, one or more                                   |
+| `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                      |
 | `web`         | The web interface                                                                    |
 | `storage`     | Where reports are kept and for how long                                              |
 
-`new: alert` on a count is what puts new values at the very top. That is decided by comparing
+`new: alert` on a count is what puts new values at the very top and sends them
+within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
+first daily report to compare with. That is decided by comparing
 the numbers, not by Claude.
 
 Secrets are only in `.env`; [`.env.example`](.env.example) lists them.
@@ -141,6 +153,7 @@ the internet.
 - Only IP addresses are replaced. Host and user names go to Claude if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
+  Pushover, too, gets the report as readable text.
 - The container runs without root, with a read-only file system. Loki is only read.
 
 ## Development
