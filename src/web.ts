@@ -15,12 +15,14 @@ import {
   type Report,
   type ReportCount,
   type ReportEntry,
+  type ReportSection,
 } from './report.ts';
 import { nextRun } from './schedule.ts';
 import type { Runs } from './serve.ts';
 import { listReports, loadAlerts, loadOutage, readReport } from './storage.ts';
 import { linesQuery, quote } from './summary.ts';
-import { type Severity, type Status, texts } from './texts.ts';
+import { texts } from './texts.ts';
+import * as ui from './ui.ts';
 
 export interface WebOptions {
   config: Config;
@@ -32,15 +34,6 @@ export interface WebOptions {
 }
 
 const css = readFileSync(new URL('./web.css', import.meta.url), 'utf8');
-const icons: Record<Status | Severity, string> = {
-  ok: '✓',
-  unrated: '–',
-  attention: '!',
-  critical: '!!',
-  failed: '×',
-  info: 'i',
-  warning: '!',
-};
 const periods = [1, 6, 24, 72, 168];
 const lineLimit = 200;
 
@@ -65,16 +58,20 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
   const w = t.web;
   const clock = now ?? (() => Math.floor(Date.now() / 1_000));
   const { number, time } = formatters({ language, timezone: config.schedule.timezone });
+  const percent = (value: number) =>
+    value.toLocaleString(language === 'de' ? 'de-DE' : 'en-GB', {
+      style: 'percent',
+      signDisplay: 'always',
+    });
   const directory = config.storage.directory;
 
   // Other web pages can send forms here, but cannot read this.
   const token = randomBytes(32).toString('base64url');
 
   function page(title: string, path: string, content: Html, reload = false): Html {
-    const link = (href: string, name: string) =>
-      html`<a href="${href}" ${href === path && html` aria-current="page"`}>${name}</a>`;
+    const link = (href: string, name: string) => ui.navLink(href, name, href === path);
     return html`<!doctype html>
-      <html lang="${language}">
+      <html lang="${language}" class="scroll-pt-20 motion-safe:scroll-smooth">
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -83,149 +80,233 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
           <link rel="icon" href="data:," />
           <link rel="stylesheet" href="/style.css" />
         </head>
-        <body>
-          <header>
-            <nav class="bar">
-              <strong>LogBrief</strong
-              >${link('/', w.current)}${link('/reports', w.reports)}${link('/logs', w.logs)}
-            </nav>
+        <body class="min-h-svh antialiased">
+          <header class="sticky top-0 z-10 border-b bg-background/90 backdrop-blur">
+            <div
+              class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-4 sm:px-6"
+            >
+              <span class="flex items-center gap-2 font-semibold tracking-tight">
+                <span
+                  class="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"
+                  >${ui.icon('shield-check')}</span
+                >LogBrief</span
+              >
+              <nav class="flex items-center gap-1">
+                ${link('/', w.current)}${link('/reports', w.reports)}${link('/logs', w.logs)}
+              </nav>
+            </div>
           </header>
-          <main>${content}</main>
+          <main class="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:gap-6 sm:px-6 sm:py-8">
+            ${content}
+          </main>
         </body>
       </html>`;
   }
 
-  const state = (kind: Status | Severity, name: string) =>
-    html`<span class="state ${kind}" data-icon="${icons[kind]}">${name}</span>`;
+  const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
   /** Short values such as addresses stay on one line, long ones may break anywhere. */
-  const cell = (value: string, after: Html | false = false) =>
-    html`<td class="value${value.length <= 40 && ' short'}">${value || '–'}${after}</td>`;
+  const valueCell = (value: string, after: Html | false = false) =>
+    ui.tableCell(
+      html`${value || '–'}${after}`,
+      value.length <= 40 ? 'whitespace-nowrap' : 'min-w-48 wrap-anywhere',
+    );
 
-  function countTable(count: ReportCount | { entries: ReportEntry[] }): Html {
-    const names = [...new Set(count.entries.flatMap(({ fields }) => fields.map(([name]) => name)))];
-    const bars = count.entries.length > 1;
-    const highest = Math.max(...count.entries.map((entry) => entry.count));
-    return html`<div class="wide">
-      <table>
-        <thead>
-          <tr>
-            ${names.map((name) => html`<th>${name}</th>`)}
-            <th class="number">${w.count}</th>
-            ${bars && html`<th class="share"></th>`}
-          </tr>
-        </thead>
-        <tbody>
-          ${count.entries.map((entry) => {
-            const share = highest > 0 ? Math.max(0.5, (entry.count / highest) * 100) : 0;
-            const values = new Map(entry.fields);
-            return html`<tr>
-              ${names.map((name, i) => cell(values.get(name) ?? '', i === 0 && entry.isNew && html` <span class="badge">${t.newMark}</span>`))}
-              <td class="number">${number(entry.count)}</td>
-              ${
-                bars &&
-                html`<td class="share">
-                  <svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-                    <rect width="${share.toFixed(1)}" height="10" />
-                  </svg>
-                </td>`
-              }
-            </tr>`;
-          })}
-        </tbody>
-      </table>
-    </div>`;
+  const namesOf = (entries: ReportEntry[]) => [
+    ...new Set(entries.flatMap(({ fields }) => fields.map(([name]) => name))),
+  ];
+
+  function countTable(entries: ReportEntry[]): Html {
+    const names = namesOf(entries);
+    const bars = entries.length > 1;
+    const highest = Math.max(...entries.map((entry) => entry.count));
+    const share = 'hidden w-1/3 min-w-20 sm:table-cell';
+    return ui.table(
+      html`${names.map((name) => ui.headCell(name))}${ui.headCell(w.count, 'text-right')}${bars && ui.headCell('', share)}`,
+      entries.map((entry) => {
+        const values = new Map(entry.fields);
+        const isNew = entry.isNew && html` ${ui.badge(t.newMark, 'attention')}`;
+        const size = highest > 0 ? Math.max(1, (entry.count / highest) * 100) : 0;
+        return html`<tr>
+          ${names.map((name, i) => valueCell(values.get(name) ?? '', i === 0 && isNew))}
+          ${ui.tableCell(number(entry.count), 'text-right whitespace-nowrap tabular-nums')}
+          ${bars && ui.tableCell(ui.bar(size), share)}
+        </tr>`;
+      }),
+    );
   }
 
-  function notable(heading: string, kind: string, list: Notable[]): Html[] {
+  function notable(heading: string, kind: ui.Kind, list: Notable[]): Html[] {
     return [...new Set(list.map(({ title }) => title))].map((title) => {
       const entries = list
         .filter((one) => one.title === title)
         .map((one) => ({ ...one, isNew: false }));
-      return html`<section class="card edge ${kind}">
-        <h2>${heading}: ${title}</h2>
-        ${countTable({ entries })}
-      </section>`;
+      const name = html`<span class="flex items-center gap-3"
+        >${ui.medal(kind)}<span>${heading}: ${title}</span></span
+      >`;
+      return ui.card(
+        html`${ui.cardHeader(name)}${ui.cardContent(countTable(entries))}`,
+        kind === 'attention' ? 'border-amber-500/50' : '',
+      );
     });
   }
 
   function starter(busy: boolean): Html | false {
     if (!runs) return false;
-    if (busy) return html`<p class="making" role="status">${w.making}</p>`;
+    if (busy)
+      return html`<p class="flex items-center gap-2 text-sm font-medium" role="status">
+        ${ui.icon('loader-circle', 'size-4 motion-safe:animate-spin')}${w.making}
+      </p>`;
     return html`<form method="post" action="/run">
       <input type="hidden" name="token" value="${token}" />
-      <button>${w.make}</button>
+      ${ui.button(html`${ui.icon('play')}${w.make}`)}
     </form>`;
+  }
+
+  /** How much more or less it is than in the run before. */
+  function trend({ total, previousTotal }: ReportSection): Html | false {
+    if (!previousTotal) return false;
+    const change = Math.round((total / previousTotal - 1) * 100) / 100;
+    if (change === 0) return false;
+    return ui.badge(
+      html`${ui.icon(change > 0 ? 'trending-up' : 'trending-down', 'size-3')}${percent(change)}`,
+    );
+  }
+
+  function countView(count: ReportCount, alone: boolean): Html {
+    if (count.entries.length === 0) return html``;
+    const rest = count.different - count.entries.length;
+    const [only, ...others] = namesOf(count.entries);
+    const named = only === count.title && others.length === 0;
+    return html`<div class="min-w-0 ${(alone || others.length > 0) && 'lg:col-span-2'}">
+      ${!named && html`<h3 class="mb-1 px-2 text-sm font-medium">${count.title}</h3>`}
+      ${countTable(count.entries)}
+      ${
+        rest > 0 &&
+        html`<p class="mt-2 px-2 text-sm text-muted-foreground">
+          ${t.more(number(rest))}${count.otherNew > 0 && ` (${number(count.otherNew)} ${t.newMark})`}
+        </p>`
+      }
+    </div>`;
+  }
+
+  function sectionView(section: ReportSection, id: string, configured: boolean): Html {
+    const hours = Math.ceil((section.window.end - section.window.start) / 3_600);
+    const period = periods.find((one) => one >= hours) ?? periods.at(-1)!;
+    const search = new URLSearchParams({ query: section.name, hours: String(period) });
+    const description = [
+      `${time(section.window.start)} – ${time(section.window.end)}`,
+      section.known > 0 && t.leftOut(number(section.known)),
+    ].filter(Boolean);
+    const filled = section.counts.filter(({ entries }) => entries.length > 0);
+    return html`<div id="${id}">
+      ${ui.card(
+        html`${ui.cardHeader(
+          section.title,
+          description.join(' · '),
+          configured &&
+            ui.linkButton(
+              `/logs?${search.toString()}`,
+              html`${w.showLines}${ui.icon('arrow-right')}`,
+            ),
+        )}${
+          filled.length > 0 &&
+          ui.cardContent(
+            filled.map((count) => countView(count, filled.length === 1)),
+            'grid gap-6 lg:grid-cols-2 lg:gap-x-10',
+          )
+        }`,
+      )}
+    </div>`;
   }
 
   function reportView(report: Report, note?: string, action: Html | false = false): Html {
     const { rating } = report;
     const configured = new Set(config.queries.map(({ name }) => name));
-    return html`<section class="card edge ${report.status}">
-        ${state(report.status, t.status[report.status])}
-        <h1>${report.headline}</h1>
-        ${rating && html`<p>${rating.summary}</p>`}
-        <p class="quiet">${w.reportOf(time(report.created))}${note && html` · ${note}`}</p>
-        ${action}
-      </section>
-      ${notable(t.isNew, 'attention', report.alerts)}
-      ${
-        report.problems.length > 0 &&
-        html`<section class="card edge attention">
-          <h2>${t.problems}</h2>
-          <ul>
-            ${report.problems.map((problem) => html`<li>${problem}</li>`)}
-          </ul>
-        </section>`
-      }
-      ${
-        rating &&
-        html`<section class="card">
-          <h2>${t.todo}</h2>
-          ${
-            rating.findings.length === 0
-              ? html`<p>${report.status === 'ok' ? t.nothingTodo : '–'}</p>`
-              : html`<ol class="findings">
-                  ${rating.findings.map(
-                    (finding) =>
-                      html`<li>
-                        ${state(finding.severity, finding.title)}
-                        ${finding.detail && html`<p>${finding.detail}</p>`}
-                        ${finding.action && html`<p class="action">→ ${finding.action}</p>`}
-                      </li>`,
-                  )}
-                </ol>`
-          }
-        </section>`
-      }
-      ${notable(t.firstRun, 'info', report.baseline)}
-      ${report.sections.map((section) => {
-        const hours = Math.ceil((section.window.end - section.window.start) / 3_600);
-        const period = periods.find((one) => one >= hours) ?? periods.at(-1)!;
-        const extras = [
-          `${time(section.window.start)} – ${time(section.window.end)}`,
-          section.previousTotal !== undefined && t.previously(number(section.previousTotal)),
-          section.known > 0 && t.leftOut(number(section.known)),
-        ].filter(Boolean);
-        return html`<section class="card">
-          <div class="head">
-            <h2>${section.title}</h2>
-            ${configured.has(section.name) && html`<a href="/logs?${new URLSearchParams({ query: section.name, hours: String(period) }).toString()}">${w.showLines}</a>`}
-          </div>
-          <p class="total">${number(section.total)}</p>
-          <p class="quiet">${extras.join(' · ')}</p>
-          ${section.counts.map((count) => {
-            if (count.entries.length === 0) return html``;
-            const rest = count.different - count.entries.length;
-            const [only, ...others] = new Set(
-              count.entries.flatMap(({ fields }) => fields.map(([name]) => name)),
-            );
-            const named = only === count.title && others.length === 0;
-            return html`${!named && html`<h3>${count.title}</h3>`}
-            ${countTable(count)}${rest > 0 && html`<p class="quiet">${t.more(number(rest))}${count.otherNew > 0 && ` (${number(count.otherNew)} ${t.newMark})`}</p>`}`;
-          })}
-        </section>`;
-      })}`;
+    return html`${ui.card(html`
+      ${ui.cardContent(
+        html`${ui.medal(report.status, true)}
+          <div class="grid min-w-0 gap-2">
+            ${ui.state(report.status, t.status[report.status])}
+            <h1 class="text-xl leading-tight font-semibold tracking-tight text-balance sm:text-2xl">
+              ${report.headline}
+            </h1>
+            ${rating && html`<p class="text-muted-foreground">${rating.summary}</p>`}
+          </div>`,
+        'flex flex-col gap-4 sm:flex-row',
+      )}
+      ${ui.cardContent(
+        html`<p class="text-sm text-muted-foreground">
+            ${w.reportOf(time(report.created))}${note && html` · ${note}`}
+          </p>
+          ${action}`,
+        'flex flex-wrap items-center justify-between gap-3 border-t pt-5',
+      )}
+    `)}
+    ${notable(t.isNew, 'attention', report.alerts)}
+    ${
+      report.problems.length > 0 &&
+      ui.alert(
+        'attention',
+        t.problems,
+        html`<ul class="grid list-disc gap-1 pl-4">
+          ${report.problems.map((problem) => html`<li class="wrap-anywhere">${problem}</li>`)}
+        </ul>`,
+      )
+    }
+    ${
+      rating &&
+      ui.card(
+        html`${ui.cardHeader(t.todo)}
+        ${ui.cardContent(
+          rating.findings.length === 0
+            ? html`<p class="text-sm text-muted-foreground">
+                ${report.status === 'ok' ? t.nothingTodo : '–'}
+              </p>`
+            : html`<ol class="grid gap-5">
+                ${rating.findings.map(
+                  (finding) =>
+                    html`<li class="flex gap-3">
+                      ${ui.medal(finding.severity)}
+                      <div class="grid min-w-0 flex-1 gap-1 pt-1 text-sm">
+                        <h3 class="text-base leading-snug font-medium">
+                          <span class="sr-only">${t.severity[finding.severity]}: </span
+                          >${finding.title}
+                        </h3>
+                        ${finding.detail && html`<p class="text-muted-foreground">${finding.detail}</p>`}
+                        ${
+                          finding.action &&
+                          html`<p class="mt-2 flex gap-2 rounded-lg bg-muted px-3 py-2 font-medium">
+                            ${ui.icon('arrow-right', 'mt-0.5 size-4')}<span>${finding.action}</span>
+                          </p>`
+                        }
+                      </div>
+                    </li>`,
+                )}
+              </ol>`,
+        )}`,
+      )
+    }
+    ${notable(t.firstRun, 'info', report.baseline)}
+    ${
+      report.sections.length > 0 &&
+      html`<div class="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3 sm:gap-6">
+        ${report.sections.map((section, i) =>
+          ui.numberCard(
+            `#numbers-${i}`,
+            section.title,
+            number(section.total),
+            trend(section),
+            section.previousTotal === undefined
+              ? w.count
+              : t.previously(number(section.previousTotal)),
+          ),
+        )}
+      </div>`
+    }
+    ${report.sections.map((section, i) =>
+      sectionView(section, `numbers-${i}`, configured.has(section.name)),
+    )}`;
   }
 
   function reports(): Html {
@@ -233,31 +314,28 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       const report = readReport(directory, name);
       return report ? [{ name, report }] : [];
     });
-    if (rows.length === 0) return html`<p class="card">${w.noReport}</p>`;
-    return html`<section class="card">
-      <h1>${w.reports}</h1>
-      <div class="wide">
-        <table class="reports">
-          <thead>
-            <tr>
-              <th>${w.time}</th>
-              <th>${w.status}</th>
-              <th>${w.result}</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map(
-              ({ name, report }) =>
-                html`<tr>
-                  <td class="time"><a href="/reports/${name}">${time(report.created)}</a></td>
-                  <td>${state(report.status, t.status[report.status])}</td>
-                  <td class="value">${report.headline}</td>
-                </tr>`,
-            )}
-          </tbody>
-        </table>
-      </div>
-    </section>`;
+    if (rows.length === 0) return message(w.noReport);
+    return html`<h1 class="text-2xl font-semibold tracking-tight">${w.reports}</h1>
+      <ul class="divide-y overflow-hidden rounded-xl border bg-card shadow-sm">
+        ${rows.map(
+          ({ name, report }) =>
+            html`<li>
+              <a
+                href="/reports/${name}"
+                class="flex items-center gap-3 px-4 py-3 transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent sm:gap-4 sm:px-6"
+              >
+                ${ui.medal(report.status)}
+                <span class="grid min-w-0 flex-1 gap-0.5">
+                  <span class="font-medium wrap-anywhere">${report.headline}</span>
+                  <span class="text-sm text-muted-foreground tabular-nums"
+                    >${time(report.created)} · ${t.status[report.status]}</span
+                  >
+                </span>
+                <span class="text-muted-foreground">${ui.icon('chevron-right')}</span>
+              </a>
+            </li>`,
+        )}
+      </ul>`;
   }
 
   async function logs(parameters: URLSearchParams): Promise<Html> {
@@ -282,54 +360,76 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       const heading = lines.length >= lineLimit ? w.newest : w.found;
       result =
         lines.length === 0
-          ? html`<p>${w.noLines}</p>`
-          : html`<p class="quiet">${heading(number(lines.length))}</p>
-              <div class="wide">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>${w.time}</th>
-                      ${fields.map((field) => html`<th>${config.field_names[field] ?? field}</th>`)}
-                      <th>${w.line}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${lines.map(
-                      (line) =>
-                        html`<tr>
-                          <td class="time">${time(line.time)}</td>
-                          ${fields.map((field) => cell(clean(line.labels[field] ?? '')))}
-                          <td class="raw">${clean(line.text, 2_000)}</td>
-                        </tr>`,
-                    )}
-                  </tbody>
-                </table>
-              </div>`;
+          ? message(w.noLines)
+          : ui.card(
+              html`${ui.cardHeader(heading(number(lines.length)))}
+              ${ui.cardContent(
+                ui.table(
+                  [
+                    w.time,
+                    ...fields.map((field) => config.field_names[field] ?? field),
+                    w.line,
+                  ].map((name) => ui.headCell(name)),
+                  lines.map(
+                    (line) =>
+                      html`<tr class="max-sm:flex max-sm:flex-wrap max-sm:py-1">
+                        ${ui.tableCell(time(line.time), 'whitespace-nowrap tabular-nums')}
+                        ${fields.map((field) => valueCell(clean(line.labels[field] ?? '')))}
+                        ${ui.tableCell(
+                          clean(line.text, 2_000),
+                          'font-mono max-sm:w-full max-sm:pt-0 sm:min-w-72 text-xs leading-5 wrap-anywhere text-muted-foreground',
+                        )}
+                      </tr>`,
+                  ),
+                  // On a phone the line is below its fields instead of far to the right.
+                  'max-sm:block max-sm:[&_tbody]:block max-sm:[&_thead]:hidden',
+                ),
+              )}`,
+            );
     } catch (error) {
-      result = html`<p>${state('failed', (error as Error).message)}</p>`;
+      result = ui.alert(
+        'failed',
+        t.failedHeadline,
+        html`<p class="wrap-anywhere">${(error as Error).message}</p>`,
+      );
     }
     const option = (value: string | number, name: string, selected: boolean) =>
       html`<option value="${value}" ${selected && html` selected`}>${name}</option>`;
-    return html`<section class="card">
-        <h1>${w.logs}</h1>
-        <form action="/logs">
-          <label
-            >${w.query}<select name="query">
-              ${config.queries.map((one) => option(one.name, one.title ?? one.name, one === query))}
-            </select></label
-          >
-          <label
-            >${w.period}<select name="hours">
-              ${periods.map((one) => option(one, one > 24 ? w.days(one / 24) : w.hours(one), one === hours))}
-            </select></label
-          >
-          <label class="grow"
-            >${w.contains}<input name="text" type="search" value="${contains}" maxlength="200"
-          /></label>
-          <button>${w.show}</button>
-        </form>
-      </section>
-      <section class="card">${result}</section>`;
+    return html`<h1 class="text-2xl font-semibold tracking-tight">${w.logs}</h1>
+      ${ui.card(
+        ui.cardContent(
+          html`<form action="/logs" class="grid items-end gap-4 sm:grid-cols-[auto_auto_1fr_auto]">
+            ${ui.label(
+              w.query,
+              ui.select(
+                'query',
+                config.queries.map((one) => option(one.name, one.title ?? one.name, one === query)),
+              ),
+            )}
+            ${ui.label(
+              w.period,
+              ui.select(
+                'hours',
+                periods.map((one) =>
+                  option(one, one > 24 ? w.days(one / 24) : w.hours(one), one === hours),
+                ),
+              ),
+            )}
+            ${ui.label(
+              w.contains,
+              html`<input
+                name="text"
+                type="search"
+                value="${contains}"
+                maxlength="200"
+                class="${ui.field}"
+              />`,
+            )}
+            ${ui.button(html`${ui.icon('search')}${w.show}`)}
+          </form>`,
+        ),
+      )}
+      ${result}`;
   }
 
   async function answer(url: URL): Promise<Html> {
@@ -345,11 +445,7 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       const outage = config.watch.silence !== undefined && loadOutage(directory);
       const warning =
         outage &&
-        html`<section class="card edge attention">
-          ${state('attention', t.status.attention)}
-          <h1>${t.emptyHeadline}</h1>
-          <p>${outageText(config, outage)}</p>
-        </section>`;
+        ui.alert('attention', t.emptyHeadline, html`<p>${outageText(config, outage)}</p>`);
       // Sent since that report, which may say that all is fine.
       const alerts = config.watch.alerts
         ? loadAlerts(directory).alerts.filter((one) => one.time > (report?.created ?? 0))
@@ -360,10 +456,13 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
         html`${warning || ''}${notable(w.newSince, 'attention', alerts)}${
           report
             ? reportView(report, next, starter(busy))
-            : html`<section class="card">
-                <p>${w.noReport} ${next}</p>
-                ${starter(busy)}
-              </section>`
+            : ui.card(
+                ui.cardContent(
+                  html`<p>${w.noReport} ${next}</p>
+                    ${starter(busy)}`,
+                  'grid gap-4',
+                ),
+              )
         }`,
         busy,
       );
@@ -412,11 +511,7 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
     if (starting) {
       const given = (await readForm(request))?.get('token') ?? '';
       if (!timingSafeEqual(digest(given), digest(token)))
-        return send(
-          403,
-          'text/html',
-          page('403', '', html`<p class="card">${w.outdated}</p>`).text,
-        );
+        return send(403, 'text/html', page('403', '', message(w.outdated)).text);
       runs.request(clock());
       response.writeHead(303, { location: '/' });
       response.end();
@@ -431,7 +526,7 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       send(200, 'text/html', (await answer(url)).text);
     } catch (error) {
       if (!(error instanceof NotFound)) throw error;
-      send(404, 'text/html', page('404', '', html`<p class="card">${w.notFound}</p>`).text);
+      send(404, 'text/html', page('404', '', message(w.notFound)).text);
     }
   }
 

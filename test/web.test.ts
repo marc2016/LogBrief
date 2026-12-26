@@ -10,6 +10,7 @@ import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { createWeb } from '../src/web.ts';
 import { temporary } from './helpers.ts';
 
+const nbsp = '\u00a0';
 const evil = '<script>alert(1)</script>';
 const created = Date.UTC(2026, 0, 2, 6) / 1_000;
 
@@ -103,6 +104,7 @@ test('the start page has the last report and says that nothing has to be done', 
     'Nichts zu tun.',
     '1.234',
     'vorher: 1.000',
+    `+23${nbsp}%`,
   ])
     assert.ok(body.includes(text), text);
   assert.ok(body.includes('Nächster Bericht: 03.01., 07:00'));
@@ -135,7 +137,7 @@ test('what is new and what to do is shown', async (context) => {
     'Bitte ansehen',
     'Neu: Freigabe',
     'SSH offen',
-    '→ Prüfe Port 22',
+    'Prüfe Port 22',
     'Etwas fehlt',
   ])
     assert.ok(body.includes(text), text);
@@ -165,8 +167,8 @@ test('logs are shown with their fields, and the search cannot leave its quotes',
   });
   const search = new URLSearchParams({ query: 'blocked', hours: '6', text: 'a`} | b "c' });
   const { body } = await get(`/logs?${search}`);
-  assert.match(body, /<th>Quelle<\/th>/);
-  assert.match(body, /<td class="value short">203\.0\.113\.7<\/td>/);
+  assert.match(body, /<th[^>]*>\s*Quelle\s*<\/th>/);
+  assert.match(body, /<td[^>]*whitespace-nowrap[^>]*>203\.0\.113\.7<\/td>/);
   assert.ok(!body.includes(evil));
   assert.deepEqual(asked, [
     [
