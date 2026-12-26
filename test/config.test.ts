@@ -131,3 +131,24 @@ test('networks and group names', () => {
     assert.ok(!isNetwork(bad), bad);
   assert.deepEqual(groupNames('SRC=(?P<src>\\S+) (?:x)(?<dst>.)'), ['src', 'dst']);
 });
+
+test('watching needs a heartbeat and enough time', () => {
+  const heartbeat = minimal.replace('queries:', `  heartbeat: '{job="app"}'\nqueries:`);
+  assert.deepEqual(parseConfig(`${heartbeat}watch: { silence: 1h }`).watch, {
+    every: 300,
+    silence: 3_600,
+  });
+  assert.equal(parseConfig(heartbeat).watch, undefined);
+  assert.match(
+    problems(() => parseConfig(`${minimal}watch: { silence: 1h }`))[0]!,
+    /^watch\.silence \(line \d+\): needs source\.heartbeat/,
+  );
+  assert.match(
+    problems(() => parseConfig(`${heartbeat}watch: { every: 10m, silence: 15m }`))[0]!,
+    /twice as long/,
+  );
+  assert.match(
+    problems(() => parseConfig(`${heartbeat}watch: { silence: 1 hour }`))[0]!,
+    /such as 5m or 1h/,
+  );
+});

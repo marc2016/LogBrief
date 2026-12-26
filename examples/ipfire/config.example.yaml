@@ -87,6 +87,12 @@ schedule:
   period: 24h
   timezone: Europe/Berlin
 
+# A firewall always has something to log. If nothing arrives for an hour, a message comes at
+# once, and another one when it goes on.
+watch:
+  every: 5m
+  silence: 1h
+
 compare:
   # A port forwarding only shows when somebody uses it. One that was used within the last
   # seven days is not reported as new again.

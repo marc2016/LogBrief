@@ -44,6 +44,13 @@ schedule:
   period: 24h
   timezone: Europe/Berlin
 
+# Checks between the daily runs. If the heartbeat had no lines for the time silence, or Loki
+# could not be read for that long, a message comes at once, and another one when logs arrive
+# again. Only useful if so much time without a line is never normal.
+# watch:
+#   every: 5m                # how often: minutes (m) or hours (h)
+#   silence: 1h              # at least twice as long as every
+
 compare:
   # 0: new is what the last run did not have. With 7, something counts as new only if
   # it was not seen for seven days.

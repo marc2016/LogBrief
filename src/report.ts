@@ -36,8 +36,17 @@ export interface Notable extends ReportEntry {
   title: string;
 }
 
+/** Since when logs are missing, in seconds since 1970. */
+export interface Outage {
+  since: number;
+}
+
 export interface Report {
   version: 1;
+  /** Set for a message between the daily reports: what it is about. */
+  kind?: 'logs' | undefined;
+  /** The text of such a message. */
+  note?: string | undefined;
   /** When it was made, in seconds since 1970. */
   created: number;
   language: Language;
@@ -59,7 +68,7 @@ export interface QueryFailure {
   reason: string;
 }
 
-type Draft = Omit<Report, 'status' | 'headline' | 'rating'>;
+type Draft = Omit<Report, 'kind' | 'note' | 'status' | 'headline' | 'rating'>;
 
 const countTitle = (config: Config, count: { by: string[]; title?: string | undefined }) =>
   count.title ?? count.by.map((field) => config.field_names[field] ?? field).join(', ');
@@ -205,6 +214,45 @@ export function failureReport(
   };
 }
 
+/** The message that logs stopped, or that they are back. It is sent, but not kept. */
+export function outageMessage(
+  config: Config,
+  created: number,
+  outage: Outage,
+  now: { back: true } | { back: false; failure?: string | undefined },
+): Report {
+  const { language } = config.claude;
+  const { timezone } = config.schedule;
+  const t = texts[language];
+  const since = formatters({ language, timezone }).time(outage.since);
+  const message = now.back
+    ? { headline: t.backHeadline, note: t.back(since) }
+    : now.failure === undefined
+      ? { headline: t.emptyHeadline, note: `${t.silentSince(since)} ${t.checkSender}` }
+      : { headline: t.failedHeadline, note: `${t.unreadableSince(since)} ${now.failure}` };
+  return {
+    version: 1,
+    kind: 'logs',
+    created,
+    language,
+    timezone,
+    window: { start: outage.since, end: created },
+    status: now.back ? 'ok' : 'attention',
+    ...message,
+    alerts: [],
+    baseline: [],
+    problems: [],
+    sections: [],
+  };
+}
+
+/** Names an outage that is still going on. */
+export function outageText(config: Config, outage: Outage): string {
+  const { language } = config.claude;
+  const { time } = formatters({ language, timezone: config.schedule.timezone });
+  return texts[language].silentSince(time(outage.since));
+}
+
 export function formatters(report: Pick<Report, 'language' | 'timezone'>) {
   const locale = report.language === 'de' ? 'de-DE' : 'en-GB';
   const number = new Intl.NumberFormat(locale);
@@ -250,6 +298,7 @@ export function renderText(report: Report): string {
   };
 
   const blocks: string[] = [...notable(t.isNew.toUpperCase(), '!', report.alerts), report.headline];
+  if (report.note) blocks.push(report.note);
   if (report.problems.length > 0)
     blocks.push([`${t.problems}:`, ...report.problems.map((problem) => `- ${problem}`)].join('\n'));
   if (report.rating) {

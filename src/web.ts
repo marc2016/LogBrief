@@ -11,12 +11,13 @@ import type { LokiLines } from './loki.ts';
 import {
   formatters,
   type Notable,
+  outageText,
   type Report,
   type ReportCount,
   type ReportEntry,
 } from './report.ts';
 import { nextRun } from './schedule.ts';
-import { listReports, readReport } from './storage.ts';
+import { listReports, loadOutage, readReport } from './storage.ts';
 import { linesQuery, quote } from './summary.ts';
 import { type Severity, type Status, texts } from './texts.ts';
 
@@ -310,10 +311,18 @@ export function createWeb({ config, password, loki, now }: WebOptions): Server {
         .slice(0, 5)
         .map((name) => readReport(directory, name))
         .find((one) => one !== undefined);
+      const outage = config.watch && loadOutage(directory);
+      const warning =
+        outage &&
+        html`<section class="card edge attention">
+          ${state('attention', t.status.attention)}
+          <h1>${t.emptyHeadline}</h1>
+          <p>${outageText(config, outage)}</p>
+        </section>`;
       return page(
         w.current,
         path,
-        report ? reportView(report, next) : html`<p class="card">${w.noReport} ${next}</p>`,
+        html`${warning ?? ''}${report ? reportView(report, next) : html`<p class="card">${w.noReport} ${next}</p>`}`,
       );
     }
     if (path === '/reports') return page(w.reports, path, reports());

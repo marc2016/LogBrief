@@ -66,6 +66,11 @@ const period = z
   .regex(/^[1-9]\d{0,3}[hd]$/, 'must be a number of hours or days such as 24h or 7d')
   .transform((value) => Number.parseInt(value, 10) * (value.endsWith('d') ? 86_400 : 3_600));
 
+const minutes = z
+  .string()
+  .regex(/^[1-9]\d{0,3}[mh]$/, 'must be a number of minutes or hours such as 5m or 1h')
+  .transform((value) => Number.parseInt(value, 10) * (value.endsWith('h') ? 3_600 : 60));
+
 const count = z.strictObject({
   by: z.array(field).min(1),
   title: text.optional(),
@@ -119,6 +124,14 @@ const schema = z
           .default('UTC'),
       })
       .prefault({}),
+    // Checks between the daily runs. Without this section there are none.
+    watch: z
+      .strictObject({
+        every: minutes.prefault('5m'),
+        // For how long the heartbeat may have no lines.
+        silence: minutes,
+      })
+      .optional(),
     compare: z.strictObject({ remember_days: z.int().min(0).max(365).default(0) }).prefault({}),
     known: z
       .array(
@@ -186,6 +199,12 @@ const schema = z
   .superRefine((config, context) => {
     const problem = (path: (string | number)[], message: string) =>
       context.addIssue({ code: 'custom', path, message });
+    if (config.watch) {
+      if (!config.source.heartbeat)
+        problem(['watch', 'silence'], 'needs source.heartbeat, the lines that must always exist');
+      if (config.watch.silence < 2 * config.watch.every)
+        problem(['watch', 'silence'], 'must be at least twice as long as watch.every');
+    }
     const names = new Set<string>();
     config.queries.forEach((entry, q) => {
       if (names.has(entry.name)) problem(['queries', q, 'name'], `"${entry.name}" is used twice`);
