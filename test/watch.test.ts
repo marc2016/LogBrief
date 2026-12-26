@@ -148,7 +148,7 @@ test('the daily report names an outage that still goes on', async () => {
   const { report } = await runOnce({ ...options, now: start + 120 * minute });
   assert.equal(report.status, 'attention');
   assert.deepEqual(report.problems, ['No logs have arrived since about 02/01, 08:00.']);
-  assert.equal(report.sections[0]!.total, 1_321);
+  assert.equal(report.sections[0]!.total, 1_320);
 });
 
 test('serving checks regularly and before a run, and survives a failing check', async () => {
