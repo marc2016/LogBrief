@@ -82,6 +82,11 @@ delivery:
   # file:
   #   directory: /reports
 
+# A small web interface with the reports and the logs. Without this section: none.
+# If WEB_PASSWORD is set in .env, it asks for it.
+web:
+  port: 8080
+
 storage:
   directory: /data # last run and reports
   keep_days: 90

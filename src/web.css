@@ -1,0 +1,321 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f5f5f4, #111111);
+  --card: light-dark(#ffffff, #191919);
+  --line: light-dark(#e2e2e0, #333333);
+  --text: light-dark(#191919, #efefef);
+  --quiet: light-dark(#666666, #9c9c9c);
+  --accent: light-dark(#1b64be, #6aabf1);
+  --ok: #0aac23;
+  --attention: #fbb315;
+  --critical: #dc3c3d;
+  --neutral: #8a8a8a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+.bar,
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  padding-block: 1rem;
+}
+
+.bar strong {
+  font-size: 1.1rem;
+  margin-right: auto;
+}
+
+.bar a {
+  text-decoration: none;
+  padding: 0.35rem 0;
+  border-bottom: 2px solid transparent;
+}
+
+.bar a[aria-current] {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+main > * {
+  margin: 0 0 1rem;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 1rem 1.25rem;
+}
+
+.card > :first-child {
+  margin-top: 0;
+}
+
+.card > :last-child {
+  margin-bottom: 0;
+}
+
+h1 {
+  font-size: 1.45rem;
+  line-height: 1.3;
+  margin: 0.4rem 0;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.6rem;
+}
+
+h3 {
+  font-size: 0.95rem;
+  margin: 1.1rem 0 0.4rem;
+}
+
+.quiet {
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+/* A state is always an icon and words; the colour only supports them. */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.state::before {
+  content: attr(data-icon);
+  display: inline-grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: var(--state);
+  color: #0b0b0b;
+  font-size: 0.85em;
+  flex: none;
+}
+
+.ok {
+  --state: var(--ok);
+}
+
+.attention,
+.warning {
+  --state: var(--attention);
+}
+
+.critical,
+.failed {
+  --state: var(--critical);
+}
+
+.critical .state::before,
+.failed .state::before,
+.state.critical::before,
+.state.failed::before {
+  color: #ffffff;
+}
+
+.unrated,
+.info {
+  --state: var(--neutral);
+}
+
+.edge {
+  border-left: 5px solid var(--state);
+}
+
+.findings {
+  list-style: none;
+  padding: 0;
+}
+
+.findings li + li {
+  border-top: 1px solid var(--line);
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+}
+
+.findings p {
+  margin: 0.3rem 0 0;
+}
+
+.action {
+  font-weight: 600;
+}
+
+.wide {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.92rem;
+}
+
+th {
+  text-align: left;
+  color: var(--quiet);
+  font-weight: 500;
+}
+
+th,
+td {
+  padding: 0.35rem 0.75rem 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+tr:last-child td {
+  border-bottom: 0;
+}
+
+.value {
+  overflow-wrap: anywhere;
+  min-width: 5rem;
+}
+
+.short {
+  white-space: nowrap;
+}
+
+.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.share {
+  width: 35%;
+  min-width: 5rem;
+}
+
+.share svg {
+  display: block;
+  width: 100%;
+  height: 0.7rem;
+  margin-top: 0.35rem;
+}
+
+.share rect {
+  fill: var(--accent);
+}
+
+.badge {
+  display: inline-block;
+  background: var(--attention);
+  color: #0b0b0b;
+  border-radius: 1rem;
+  padding: 0 0.55rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1rem;
+}
+
+.head h2 {
+  margin-right: auto;
+}
+
+.total {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--quiet);
+}
+
+label.grow {
+  flex: 1 1 12rem;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  min-height: 2.6rem;
+  max-width: 100%;
+}
+
+button {
+  background: var(--accent);
+  border-color: transparent;
+  color: light-dark(#ffffff, #0b0b0b);
+  cursor: pointer;
+}
+
+.raw {
+  font:
+    0.82rem/1.45 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  min-width: 16rem;
+}
+
+.time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 40rem) {
+  .share {
+    display: none;
+  }
+
+  .reports .state {
+    font-size: 0;
+  }
+
+  .reports .state::before {
+    font-size: 0.85rem;
+  }
+}
