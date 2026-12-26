@@ -1,0 +1,5 @@
+- [x] 1.1 `install.sh` for both setups, with menus in German and English
+- [x] 1.2 Trial report, changing settings, restarting and updating
+- [x] 1.3 Tests with a stand-in for Docker, in CI
+- [x] 1.4 READMEs
+- [x] 1.5 Tried in a terminal with a real Docker

@@ -2,6 +2,8 @@
 
 A start for logs that are already in Loki, here those of a Linux server.
 
+`./install.sh` in the main folder offers it under _Only LogBrief_, _Others_. By hand:
+
 ```bash
 cp examples/generic/config.example.yaml config.yaml
 cp .env.example .env
