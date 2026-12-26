@@ -1,0 +1,29 @@
+{
+  "name": "logbrief",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Regularly summarises logs from Loki, has Claude rate them and sends a short report",
+  "type": "module",
+  "bin": {
+    "logbrief": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "npm run format:check && npm run typecheck && npm test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  }
+}

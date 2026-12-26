@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import {
+  ConfigError,
+  groupNames,
+  isNetwork,
+  loadConfig,
+  parseConfig,
+  readSecrets,
+} from '../src/config.ts';
+
+const minimal = `
+source:
+  url: http://loki:3100/
+queries:
+  - name: errors
+    logql: '{job="app"} |= "error"'
+    parse: { regex: 'client=(?P<client>\\S+)' }
+    count:
+      - by: [client]
+`;
+
+function problems(action: () => unknown): string[] {
+  try {
+    action();
+  } catch (error) {
+    assert.ok(error instanceof ConfigError, String(error));
+    return error.problems;
+  }
+  assert.fail('no error');
+}
+
+test('a minimal configuration gets the defaults of the specification', () => {
+  const config = parseConfig(minimal);
+  assert.equal(config.source.url, 'http://loki:3100');
+  assert.deepEqual(config.schedule, { time: '07:00', period: 86_400, timezone: 'UTC' });
+  assert.deepEqual(config.delivery, { ntfy: { server: 'https://ntfy.sh' } });
+  assert.equal(config.privacy.replace, 'all');
+  assert.equal(config.queries[0]!.count[0]!.new, 'mark');
+});
+
+test('the example configuration is valid', () => {
+  const config = parseConfig(readFileSync('config.example.yaml', 'utf8'));
+  assert.equal(config.claude.language, 'de');
+});
+
+test('every mistake is named with its line', () => {
+  const found = problems(() =>
+    parseConfig(`${minimal}      - by: [port]
+schedule:
+  time: 7:00
+  timezone: Mars/Olympus
+colour: blue
+`),
+  );
+  assert.equal(found.length, 4, found.join('\n'));
+  assert.match(found.join('\n'), /queries\[0\]\.count\[1\].*"port" is no field/);
+  assert.match(found.join('\n'), /schedule\.time \(line 12\): must be a time/);
+  assert.match(found.join('\n'), /schedule\.timezone \(line 13\): must be a time zone/);
+  assert.match(found.join('\n'), /unknown setting "colour"/);
+});
+
+test('a missing setting is called missing', () => {
+  assert.match(problems(() => parseConfig('queries: []')).join('\n'), /^source.*is missing/m);
+  assert.match(problems(() => parseConfig('')).join('\n'), /source: is missing/);
+});
+
+test('a count by an unknown field is refused', () => {
+  const [problem] = problems(() => parseConfig(minimal.replace('[client]', '[port]')));
+  assert.match(problem!, /queries\[0\]\.count\[0\]\.by\[0\] \(line 9\): "port" is no field/);
+});
+
+test('secrets in config.yaml are refused', () => {
+  const [problem] = problems(() => parseConfig(`${minimal}delivery:\n  ntfy:\n    topic: abc\n`));
+  assert.match(problem!, /"topic" does not belong here, secrets are set in \.env/);
+  const [url] = problems(() => parseConfig(minimal.replace('loki:3100', 'me:pw@loki:3100')));
+  assert.match(url!, /must not contain credentials/);
+});
+
+test('broken YAML is reported, not thrown', () => {
+  assert.match(problems(() => parseConfig('source: [')).join('\n'), /line/);
+});
+
+test('known entries need a query that has their fields', () => {
+  const known = (yaml: string) => problems(() => parseConfig(`${minimal}known:\n${yaml}`));
+  assert.match(known('  - { label: A, match: { port: 53 } }')[0]!, /no query has the fields port/);
+  assert.match(
+    known('  - { label: A, match: { client: x }, queries: [nope] }')[0]!,
+    /there is no query "nope"/,
+  );
+  assert.deepEqual(
+    parseConfig(`${minimal}known:\n  - { label: A, match: { client: 53 } }`).known[0]!.match,
+    { client: ['53'] },
+  );
+});
+
+test('secrets come from the environment', () => {
+  const config = parseConfig(minimal);
+  const secrets = readSecrets(config, { ANTHROPIC_API_KEY: 'k', NTFY_TOPIC: 't', NTFY_TOKEN: '' });
+  assert.deepEqual(secrets.claude, { variable: 'ANTHROPIC_API_KEY', value: 'k' });
+  assert.deepEqual(secrets.ntfy, { topic: 't', token: undefined });
+
+  assert.equal(problems(() => readSecrets(config, {})).length, 2);
+  assert.match(
+    problems(() =>
+      readSecrets(config, {
+        ANTHROPIC_API_KEY: 'k',
+        CLAUDE_CODE_OAUTH_TOKEN: 'o',
+        NTFY_TOPIC: 't',
+      }),
+    )[0]!,
+    /only one/,
+  );
+});
+
+test('a missing file is a configuration problem', () => {
+  assert.match(problems(() => loadConfig('/nope.yaml', {}))[0]!, /Cannot read \/nope\.yaml/);
+});
+
+test('networks and group names', () => {
+  for (const good of ['192.0.2.1', '10.0.0.0/8', '2001:db8::/32']) assert.ok(isNetwork(good), good);
+  for (const bad of ['10.0.0.0/33', 'host', '10.0.0/8', '1.2.3.4/', '1.2.3.4/8/8'])
+    assert.ok(!isNetwork(bad), bad);
+  assert.deepEqual(groupNames('SRC=(?P<src>\\S+) (?:x)(?<dst>.)'), ['src', 'dst']);
+});

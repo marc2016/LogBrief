@@ -1,0 +1,36 @@
+name: Bug
+description: Something that does not work as it should.
+labels: ['bug', 'status: open']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        After filing, add the area label you choose below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - 'area: core (configuration, Loki queries, comparison, privacy)'
+        - 'area: report (rating by Claude, report format, delivery)'
+        - 'area: release (CI, image, examples, documentation, process)'
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `logbrief --version`, or the commit.
+  - type: input
+    id: change
+    attributes:
+      label: OpenSpec change
+      description: Leave empty for now. Whoever starts the fix names the change.
+      placeholder: openspec/changes/<name>
