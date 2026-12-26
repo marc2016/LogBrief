@@ -215,3 +215,21 @@ delivery: { file: { directory: ${sentTo} } }`);
   await createAlertWatch(options)(morning + hour);
   assert.equal(readdirSync(sentTo).length, 1, 'switched off');
 });
+
+test('without a way of delivery an alert is remembered and not repeated', async () => {
+  const data = temporary();
+  const config = configWith(`storage: { directory: ${data} }`);
+  const secrets: Secrets = {
+    claude: undefined,
+    loki: {},
+    ntfy: undefined,
+    smtp: undefined,
+    webhook: undefined,
+  };
+  const { loki } = lokiWith([['22', morning + hour]]);
+  saveState(statePath(data), seen([]));
+  const watch = createAlertWatch({ config, secrets, loki, log: () => {}, deliveryWaits: [] });
+  await watch(morning + hour);
+  await watch(morning + hour + 5 * minute);
+  assert.equal(loadAlerts(data).alerts.length, 1);
+});

@@ -46,6 +46,11 @@ sent only after a message has been delivered.
 - **WHEN** an alert cannot be sent on any way
 - **THEN** the next check sends it
 
+#### Scenario: No way of delivery
+
+- **WHEN** no way of delivery is configured
+- **THEN** the alert is remembered and shown on the start page, and nothing is repeated
+
 #### Scenario: Loki does not answer for a while
 
 - **WHEN** a query fails in one check and succeeds in the next
