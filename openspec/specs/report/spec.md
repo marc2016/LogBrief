@@ -1,0 +1,37 @@
+# report Specification
+
+## Purpose
+
+What a report contains and in which order.
+
+## Requirements
+
+### Requirement: The most important first
+
+A report SHALL begin with the new values of counts set to `alert`, followed by headline,
+problems, rating and numbers. The rating SHALL NOT be able to remove or play down what is new.
+
+#### Scenario: A new opening and a calm rating
+
+- **WHEN** a new port forwarding was used and Claude rates everything as fine
+- **THEN** the forwarding is at the top and the status is "please have a look"
+
+#### Scenario: A quiet day
+
+- **WHEN** nothing is new and Claude finds nothing
+- **THEN** the report says that all is fine and nothing has to be done
+
+#### Scenario: The first run
+
+- **WHEN** there is nothing to compare with
+- **THEN** the report lists what exists and raises no alarm
+
+### Requirement: Naming what is missing
+
+A report SHALL name queries that failed, counts that may be incomplete and expressions that
+match no line.
+
+#### Scenario: An expression that does not fit
+
+- **WHEN** lines were found but none has the fields asked for
+- **THEN** the report asks whether the expression fits
