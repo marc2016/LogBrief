@@ -1,0 +1,21 @@
+## ADDED Requirements
+
+### Requirement: Replacing IP addresses
+
+LogBrief SHALL replace the configured IPv4 and IPv6 addresses by placeholders in everything
+that Claude gets, and SHALL put them back locally. By default these are all addresses.
+
+#### Scenario: Back and forth
+
+- **WHEN** a text with addresses is replaced and restored
+- **THEN** it is the same text as before
+
+#### Scenario: Only public addresses
+
+- **WHEN** only public addresses are to be replaced
+- **THEN** private ones stay readable
+
+#### Scenario: A faked placeholder
+
+- **WHEN** a log line contains a text that looks like a placeholder
+- **THEN** no address is put in its place
