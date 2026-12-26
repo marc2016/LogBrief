@@ -1,0 +1,18 @@
+# Secrets, own settings, logs and reports never belong in the repository
+.env
+.env.*
+!.env.example
+config.yaml
+data/
+reports/
+*.log
+
+# Build output
+node_modules/
+dist/
+coverage/
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
