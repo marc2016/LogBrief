@@ -173,12 +173,14 @@ export interface MapOptions {
   /** What a service is called, and the name of its logo if it has one. */
   serviceOf: (value: string) => { name: string; logo?: string | undefined } | undefined;
   time: (seconds: number) => string;
+  /** Why the countries are missing, if so. */
+  problem?: string | undefined;
 }
 
 /** Everything that the scripts need, as JSON. */
 export function mapData(
   { starts, connections, failures }: ConnectionsOfDay,
-  { language, timezone, serviceOf, time }: MapOptions,
+  { language, timezone, serviceOf, time, problem }: MapOptions,
 ): string {
   const t = texts[language];
   const {
@@ -193,6 +195,7 @@ export function mapData(
     unknown,
     others,
     otherAddresses,
+    tooMany,
     firewall,
     home,
     play,
@@ -222,7 +225,10 @@ export function mapData(
     connections: connections.map(({ own, ...one }) =>
       own ? { ...one, provider: t.ownAddress } : one,
     ),
-    problems: failures.map(({ query, reason }) => t.queryFailed(query.title ?? query.name, reason)),
+    problems: [
+      ...(problem ? [problem] : []),
+      ...failures.map(({ query, reason }) => t.queryFailed(query.title ?? query.name, reason)),
+    ],
     words: {
       kinds,
       kindsLong,
@@ -235,6 +241,7 @@ export function mapData(
       unknown,
       others,
       otherAddresses,
+      tooMany,
       firewall,
       home,
       play,

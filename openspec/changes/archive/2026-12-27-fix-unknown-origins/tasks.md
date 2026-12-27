@@ -1,0 +1,4 @@
+- [x] 1.1 Lists in the image, checked without a network
+- [x] 1.2 Retry after a failure, and the reason in the web interface, with tests
+- [x] 2.1 Countries of nearly all connections on the map, with tests
+- [x] 2.2 README

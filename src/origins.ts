@@ -29,6 +29,8 @@ const timeout = 120_000;
 const largest = 100_000_000;
 
 const pathOf = (directory: string, file: string) => join(directory, 'origins', file);
+/** The image brings lists as well, for networks from which GitHub's downloads are out of reach. */
+const shippedPath = (file: string) => join(process.env.LOGBRIEF_LISTS ?? '', file);
 
 function modified(path: string): number | undefined {
   try {
@@ -38,10 +40,13 @@ function modified(path: string): number | undefined {
   }
 }
 
+/** Why the last download failed, by path. */
+const failed = new Map<string, { time: number; reason: string }>();
+
 async function update(directory: string, from: string, log: (message: string) => void) {
   for (const file of Object.values(files)) {
     const path = pathOf(directory, file);
-    if (Date.now() - (modified(path) ?? 0) < refreshAfter) continue;
+    if (Date.now() - (newest(directory, file)?.time ?? 0) < refreshAfter) continue;
     const work = `${path}.${process.pid}`;
     try {
       const response = await fetch(`${from}/${file}`, { signal: AbortSignal.timeout(timeout) });
@@ -52,12 +57,16 @@ async function update(directory: string, from: string, log: (message: string) =>
       mkdirSync(join(directory, 'origins'), { recursive: true });
       writeFileSync(work, content);
       renameSync(work, path);
+      failed.delete(path);
       log(`Updated the list for the ${file === files.country ? 'countries' : 'providers'}`);
     } catch (error) {
       rmSync(work, { force: true });
       const { message, cause } = error as Error;
       const reason = cause instanceof Error ? `${message}: ${cause.message}` : message;
-      log(`${file} for the origin of addresses could not be downloaded: ${reason}`);
+      // It is tried again and again, but said only once.
+      if (failed.get(path)?.reason !== reason)
+        log(`${file} for the origin of addresses could not be downloaded: ${reason}`);
+      failed.set(path, { time: Date.now(), reason });
     }
   }
 }
@@ -78,10 +87,38 @@ export function updateOrigins(
   return current;
 }
 
+const retryAfter = 15 * 60_000;
+
+/** The same between the reports: after a failure, it waits a little before it tries again. */
+export async function watchOrigins(
+  directory: string,
+  log: (message: string) => void,
+  from = source,
+): Promise<void> {
+  const last = Math.max(
+    ...Object.values(files).map((file) => failed.get(pathOf(directory, file))?.time ?? 0),
+  );
+  if (Date.now() - last >= retryAfter) await updateOrigins(directory, log, from);
+}
+
+/** Why a list is missing; undefined if all are there or still on their way. */
+export function originsFailure(directory: string): string | undefined {
+  for (const file of Object.values(files)) {
+    const failure = failed.get(pathOf(directory, file));
+    if (failure && !newest(directory, file)) return failure.reason;
+  }
+  return undefined;
+}
+
 const opened = new Map<string, { time: number; reader: Reader<Response> | undefined }>();
 
+interface List {
+  time: number;
+  reader: Reader<Response>;
+}
+
 /** The list at a path; undefined if there is none or it cannot be read. */
-function open(path: string): Reader<Response> | undefined {
+function open(path: string): List | undefined {
   const time = modified(path);
   if (time === undefined) return undefined;
   let one = opened.get(path);
@@ -95,13 +132,19 @@ function open(path: string): Reader<Response> | undefined {
     one = { time, reader };
     opened.set(path, one);
   }
-  return one.reader;
+  return one.reader && { time, reader: one.reader };
+}
+
+/** The newer one of the downloaded list and the one of the image. */
+function newest(directory: string, file: string): List | undefined {
+  const [own, shipped] = [open(pathOf(directory, file)), open(shippedPath(file))];
+  return own && shipped ? (own.time >= shipped.time ? own : shipped) : (own ?? shipped);
 }
 
 /** Looks up addresses in the lists of a data directory, as far as they are there. */
 export function originsIn(directory: string): FindOrigin {
-  const countries = open(pathOf(directory, files.country));
-  const providers = open(pathOf(directory, files.provider));
+  const countries = newest(directory, files.country)?.reader;
+  const providers = newest(directory, files.provider)?.reader;
   const get = (reader: Reader<Response> | undefined, address: string, name: string): string => {
     try {
       const value = (reader?.get(address) as Record<string, unknown> | null | undefined)?.[name];

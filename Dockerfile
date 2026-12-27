@@ -4,6 +4,11 @@ FROM --platform=$BUILDPLATFORM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
+# The lists for country and provider of addresses, in the public domain (PDDL). LogBrief renews
+# them itself; these are for the start and for networks that cannot reach GitHub's downloads.
+ADD https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb /lists/user-country.mmdb
+ADD https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-asn.mmdb /lists/iptoasn-asn.mmdb
+RUN chmod -R a+rX /lists
 
 FROM node:26-slim
 # Claude Code is not part of the image, see src/claude-code.ts.
@@ -16,8 +21,9 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
+COPY --from=build /lists ./lists
 RUN ln -s /app/src/cli.ts /usr/local/bin/logbrief
-ENV NODE_ENV=production LOGBRIEF_CONFIG=/config/config.yaml
+ENV NODE_ENV=production LOGBRIEF_CONFIG=/config/config.yaml LOGBRIEF_LISTS=/app/lists
 USER node
 VOLUME /data
 HEALTHCHECK --interval=5m --timeout=10s --start-period=30s CMD ["logbrief", "health"]
