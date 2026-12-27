@@ -238,6 +238,8 @@ files and applies at once.
 - What you set there is kept in `/data/settings.json` and **goes before `config.yaml` and
   `.env`**. Only what differs from the files is kept, and each page can be put back to them.
   `logbrief check` names what the web interface sets.
+- Each way of delivery has a button that saves and sends a test message at once. The page then says
+  whether the service took it, or why not.
 - One button takes over the credentials from `.env`, including `WEB_PASSWORD`. LogBrief then no
   longer needs them there. The `compose.yaml` of this repository still reads `WEB_BIND` from that
   file, so leave the file there, or take `env_file` out of an own Compose file.
