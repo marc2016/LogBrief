@@ -30,11 +30,14 @@ queries:
     # For the map of the web interface, if the lines are about connections: who (from) reached
     # which service (to), and whether that was reached, refused or blocked.
     # connections: { from: client, to: host, kind: reached }
+    # claude: false            # Claude does not get the numbers of this query
     count:
       - by: [component]
         title: Fehler je Komponente
         top: 10 # how many are shown
         new: mark # mark: marked as new, alert: at the top and sent at once, ignore: not compared
+        # new_by: [component]    # only these of the fields tell whether it is new
+        # remember_days: 365     # for this count, instead of compare.remember_days
       - by: [host, client]
         new: ignore
 

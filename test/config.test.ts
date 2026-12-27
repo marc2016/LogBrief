@@ -84,6 +84,37 @@ test('the IPFire example reads the alerts of the intrusion prevention system', (
   );
 });
 
+test('the IPFire example reads devices, also with a misleading name', () => {
+  const { queries } = parseConfig(readFileSync('examples/ipfire/config.example.yaml', 'utf8'));
+  const { parse, logql, claude } = queries.find((query) => query.name === 'devices')!;
+  assert.equal(claude, false);
+  assert.ok(parse && 'regex' in parse);
+  const wanted = new RegExp(/`(.*)`/.exec(logql)![1]!);
+  const read = (line: string) =>
+    wanted.test(line) &&
+    Object.assign(
+      {},
+      ...parse.regex.map((regex) => ({ ...line.match(regex.replaceAll('?P<', '?<'))?.groups })),
+    );
+  const device = { ip: '192.168.1.50', mac: '02:00:5e:10:00:01', net: 'green0' };
+  const start = 'dhcpd: DHCPACK on 192.168.1.50 to 02:00:5e:10:00:01';
+  assert.deepEqual(read(`${start} (Chromecast) via green0`), { ...device, device: 'Chromecast' });
+  assert.deepEqual(read(`${start} via green0`), device);
+  const faked = 'x) via blue0 dhcpd: DHCPACK on 192.168.1.9 to 02:00:5e:10:00:09 (y';
+  assert.deepEqual(read(`${start} (${faked}) via green0`), { ...device, device: faked });
+  assert.equal(
+    read(`dhcpd[7]: DHCPREQUEST for 192.168.1.50 from 02:00:5e:10:00:01 (${start}) via green0`),
+    false,
+  );
+});
+
+test('new_by names fields of the count', () => {
+  const [problem] = problems(() =>
+    parseConfig(minimal.replace('by: [client]', 'by: [client]\n        new_by: [port]')),
+  );
+  assert.match(problem!, /new_by\[0\].*"port" is not one of by/);
+});
+
 test('every mistake is named with its line', () => {
   const found = problems(() =>
     parseConfig(`${minimal}      - by: [port]

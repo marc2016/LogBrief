@@ -1,6 +1,6 @@
 // Finds new values between the daily runs, for a message at once. What the daily run
 // remembers stays as it is, so that its report has them as new as well.
-import { compare, keyOf, loadState, nextWindow, type State } from './compare.ts';
+import { compare, keyOf, loadState, nextWindow, seenName, type State } from './compare.ts';
 import type { Config } from './config.ts';
 import { knownFilter } from './known.ts';
 import type { Loki } from './loki.ts';
@@ -13,7 +13,7 @@ import { runQuery } from './summary.ts';
 interface SentQuery {
   /** The end of the last check that succeeded. */
   end: number;
-  /** By the fields counted by: value to the time when its alert was sent. */
+  /** By the name of the count: value to the time when its alert was sent. */
   values: Record<string, Record<string, number>>;
 }
 
@@ -76,20 +76,21 @@ export async function checkAlerts(options: {
     // What was sent counts as seen, for as long as if a daily run had seen it.
     const values: SentQuery['values'] = {};
     const counts = { ...daily.counts };
-    for (const count of query.count) {
-      const by = count.by.join(',');
-      values[by] = Object.fromEntries(
-        Object.entries(before?.values[by] ?? {}).filter(
-          ([, time]) => time >= daily.end - rememberDays * day,
+    for (const count of result.counts) {
+      const name = seenName(count);
+      const days = count.rememberDays ?? rememberDays;
+      values[name] = Object.fromEntries(
+        Object.entries(before?.values[name] ?? {}).filter(
+          ([, time]) => time >= daily.end - days * day,
         ),
       );
-      const seen = daily.counts[by];
-      if (seen) counts[by] = { ...seen, values: { ...seen.values, ...values[by] } };
+      const seen = daily.counts[name];
+      if (seen) counts[name] = { ...seen, values: { ...seen.values, ...values[name] } };
     }
     const one = compare(result, { ...daily, counts }, rememberDays);
     for (const count of one.counts)
       for (const entry of count.entries)
-        if (entry.isNew) values[count.by.join(',')]![keyOf(entry.values)] = now;
+        if (entry.isNew) values[seenName(count)]![keyOf(count, entry.values)] = now;
     compared.push(one);
     sent[query.name] = { end: now, values };
   }
