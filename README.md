@@ -26,6 +26,8 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
 
 - [`examples/ipfire/`](examples/ipfire/): from the syslog of the firewall to the report, with
   Loki, Alloy and a Grafana dashboard
+- [`examples/nginx-proxy-manager/`](examples/nginx-proxy-manager/): who reached which service
+  through the reverse proxy, also if it runs on another machine
 - [`examples/generic/`](examples/generic/): a start for other logs
 
 ## How it works
