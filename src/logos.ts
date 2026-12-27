@@ -68,8 +68,16 @@ export function readLogo(
   }
 }
 
+/** On GitHub, the address in the browser is that of a page around the file. */
+export function fileAddress(url: string): string {
+  const { hostname, pathname } = new URL(url);
+  const file = /^\/([^/]+\/[^/]+)\/(?:blob|raw)\/(.+)$/.exec(pathname);
+  if (!file || !/^(www\.)?github\.com$/.test(hostname)) return url;
+  return `https://raw.githubusercontent.com/${file[1]}/${file[2]}`;
+}
+
 async function download(url: string): Promise<Buffer> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+  const response = await fetch(fileAddress(url), { signal: AbortSignal.timeout(timeout) });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new LogoError(`HTTP ${response.status}`);

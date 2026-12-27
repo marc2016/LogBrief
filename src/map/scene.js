@@ -94,8 +94,13 @@ export function prepare(connections) {
 /** Which of its links is the thickest now. */
 export const strongest = (links) => links.reduce((a, b) => (b.weight > a.weight ? b : a));
 
-const shield = new Path2D(
-  'M20 13c0 5-3.5 7.500-8 9c-4.500-1.500-8-4-8-9V6a1 1 0 0 1 1-1c2 0 4.500-1.200 7-3c2.500 1.800 5 3 7 3a1 1 0 0 1 1 1z',
+// The logo of LogBrief, as in src/ui.ts.
+const logoFile = new Path2D(
+  'M14 5h31a6 6 0 0 1 6 6v44a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V11a6 6 0 0 1 6-6z',
+);
+const logoLines = new Path2D('M17 27h10M17 38h19M17 49h24');
+const logoSpark = new Path2D(
+  'M48 3Q50.8 14.2 62 17Q50.8 19.8 48 31Q45.2 19.8 34 17Q45.2 14.2 48 3z',
 );
 
 /** Draws on the canvas in the colours of the page. */
@@ -178,18 +183,26 @@ export class Brush {
     }
     g.beginPath();
     g.roundRect(x - size / 2, y - size / 2, size, size, size * 0.24);
-    g.fillStyle = firewall ? colours.ink : colours.card;
+    g.fillStyle = colours.card;
     g.fill();
     g.lineWidth = 1.5;
     g.strokeStyle = firewall ? colours.ink : colours.quiet;
     g.stroke();
     if (firewall) {
       g.save();
-      g.translate(x - size * 0.3, y - size * 0.3);
-      g.scale((size * 0.6) / 24, (size * 0.6) / 24);
-      g.lineWidth = 2;
+      g.translate(x - size * 0.38, y - size * 0.38);
+      g.scale((size * 0.76) / 64, (size * 0.76) / 64);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.fillStyle = colours.ink;
+      g.fill(logoFile);
       g.strokeStyle = colours.card;
-      g.stroke(shield);
+      g.lineWidth = 5.5;
+      g.stroke(logoLines);
+      g.lineWidth = 10;
+      g.stroke(logoSpark);
+      g.fillStyle = colours.reached;
+      g.fill(logoSpark);
       g.restore();
     } else {
       const letter = id === OTHERS ? '…' : ([...this.look.service(id)][0] ?? '').toUpperCase();

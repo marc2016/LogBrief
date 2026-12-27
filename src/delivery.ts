@@ -60,6 +60,17 @@ export function reportName(report: Pick<Report, 'created' | 'timezone'>): string
   return time.replace(' ', '_').replace(':', '');
 }
 
+/** What a service says is wrong. Pushover gives a list of reasons among other things. */
+function reasonIn(answer: string): string {
+  try {
+    const { errors } = JSON.parse(answer) as { errors?: unknown };
+    if (Array.isArray(errors) && errors.length > 0) return errors.join(', ');
+  } catch {
+    // It is not JSON, so it is shown as it is.
+  }
+  return answer;
+}
+
 async function post(
   url: string,
   body: unknown,
@@ -78,7 +89,7 @@ async function post(
   });
   const answer = await response.text();
   if (response.ok) return;
-  const message = `answer ${response.status}: ${clean(answer)}`;
+  const message = `answer ${response.status}: ${clean(reasonIn(answer))}`;
   if (finalErrors && response.status >= 400 && response.status < 500) throw new Refused(message);
   throw new Error(message);
 }

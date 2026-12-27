@@ -1,0 +1,2 @@
+- [x] 1.1 Get the file itself, with tests
+- [x] 1.2 README

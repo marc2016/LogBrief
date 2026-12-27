@@ -1,9 +1,10 @@
 // The pages that change the settings: a list of topics, and a form for each of them.
 import { parse } from 'yaml';
 import { type Config, ConfigError, type SecretName, secretNames } from './config.ts';
-import { channelsOf } from './delivery.ts';
+import { type Channel, channelsOf, deliver } from './delivery.ts';
 import { type Html, html } from './html.ts';
 import { fetchLogo, hasLogo, type LogoError, logoAddresses } from './logos.ts';
+import { testMessage } from './report.ts';
 import { catalog, mayBeService, servicesIn } from './services.ts';
 import {
   type Field,
@@ -22,6 +23,14 @@ import * as ui from './ui.ts';
 interface Page {
   title: string;
   content: Html;
+  /** Of the answer to a form; without it, the form was refused. */
+  status?: number;
+}
+
+/** How the test of a way of delivery ended, with the reason if it failed. */
+interface Tested {
+  channel: string;
+  error?: string | undefined;
 }
 
 /** What was wrong, and what the form had that was refused. */
@@ -53,6 +62,10 @@ export function createSettingsPages(settings: Settings, token: string): Settings
 
   const sectionAt = (path: string): SectionName | undefined =>
     sectionNames.find((name) => path === `/settings/${name}`);
+  const testPath = (channel: string) => `/settings/delivery/test/${channel}`;
+  /** The way of delivery that is tested at an address. */
+  const testAt = (path: string): Group | undefined =>
+    groupsOf('delivery').find(({ channel }) => channel && path === testPath(channel));
   const resetAt = (path: string): SectionName | undefined =>
     sectionNames.find((name) => path === `/settings/${name}/reset`);
 
@@ -312,12 +325,42 @@ export function createSettingsPages(settings: Settings, token: string): Settings
           class="hidden gap-6 border-t px-4 pt-5 group-has-[[data-channel]:checked]/channel:grid sm:px-6"
         >
           ${content}
+          <div>${ui.quietButton(t.saveAndTest, html`formaction="${testPath(channel)}"`)}</div>
         </div>`,
       'group/channel',
     );
   }
 
-  function sectionPage(section: SectionName, saved: boolean, refused?: Refused): Page {
+  /** Sends a test message with what is saved, once, because somebody is waiting for it. */
+  async function test({ channel = '', secrets }: Group): Promise<Page> {
+    const missing = secrets.filter((name) =>
+      settings.problems.some((one) => one.split(/\W+/).includes(name)),
+    );
+    let error: string | undefined;
+    if (missing.length > 0)
+      error = t.stillMissing(missing.map((name) => t.fields[name]?.[0] ?? name).join(', '));
+    else {
+      const { delivery } = settings.config;
+      const only = { [channel]: delivery[channel as Channel] };
+      const message = testMessage(settings.config, Math.floor(Date.now() / 1_000));
+      error = (await deliver(message, only, settings.secrets, []))[0]?.error;
+    }
+    return { ...sectionPage('delivery', false, undefined, { channel, error }), status: 200 };
+  }
+
+  function testedView({ channel, error }: Tested): Html {
+    const name = t.channels[channel] ?? channel;
+    return error === undefined
+      ? ui.alert('ok', t.tested(name), html`<p>${t.testedNote}</p>`)
+      : ui.alert('failed', t.testFailed(name), html`<p class="wrap-anywhere">${error}</p>`);
+  }
+
+  function sectionPage(
+    section: SectionName,
+    saved: boolean,
+    refused?: Refused,
+    tested?: Tested,
+  ): Page {
     const [title, description] = t.sections[section];
     const groups = groupsOf(section);
     const names = groups.flatMap(({ fields, secrets }) => [
@@ -338,6 +381,7 @@ export function createSettingsPages(settings: Settings, token: string): Settings
         >${ui.icon('arrow-left')}${t.back}</a
       >
       ${heading(title, description)} ${saved && ui.alert('ok', t.saved, html``)}
+      ${tested && testedView(tested)}
       ${
         refused &&
         ui.alert(
@@ -348,7 +392,12 @@ export function createSettingsPages(settings: Settings, token: string): Settings
         )
       }
       <form method="post" action="/settings/${section}" class="grid gap-4 sm:gap-6">
-        ${hidden}${groups.map((group) => groupView(group, refused))}
+        ${hidden}
+        ${
+          // The return key presses the first button, which must not be one that sends a test.
+          section === 'delivery' && html`<button hidden></button>`
+        }
+        ${groups.map((group) => groupView(group, refused))}
         <div>${ui.button(t.save)}</div>
       </form>
       ${
@@ -503,15 +552,20 @@ docker compose up -d --force-recreate logbrief</pre>`,
   return {
     waiting,
     takes: (path) =>
-      path === adoptPath || sectionAt(path) !== undefined || resetAt(path) !== undefined,
+      path === adoptPath ||
+      sectionAt(path) !== undefined ||
+      resetAt(path) !== undefined ||
+      testAt(path) !== undefined,
     show(path, saved) {
-      const section = sectionAt(path);
+      // A browser may ask for the address of a test again, which only shows the page.
+      const section = testAt(path) ? 'delivery' : sectionAt(path);
       if (path !== '/settings' && !section) return undefined;
       if (!settings.secrets.web) return locked();
       return section ? sectionPage(section, saved) : overview(saved);
     },
     async take(path, form) {
-      const section = sectionAt(path) ?? resetAt(path);
+      const tested = testAt(path);
+      const section = tested ? 'delivery' : (sectionAt(path) ?? resetAt(path));
       try {
         if (!section) settings.adopt();
         else if (resetAt(path)) settings.reset(section);
@@ -524,6 +578,7 @@ docker compose up -d --force-recreate logbrief</pre>`,
         if (!section) return overview(false, problems);
         return sectionPage(section, false, resetAt(path) ? { problems } : { form, problems });
       }
+      if (tested && settings.config.delivery[tested.channel as Channel]) return test(tested);
       return { location: `${section ? `/settings/${section}` : '/settings'}?saved` };
     },
   };
