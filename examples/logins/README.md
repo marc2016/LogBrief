@@ -34,8 +34,9 @@ Nextcloud or an SSH server, a small collector of its own reads the logs.
    [`config.alloy`](config.alloy) and [`.env.example`](.env.example) as `.env` into a folder of
    their own and adapt `.env`. Without Nextcloud, take the marked lines out of `compose.yaml`. Start
    it with `docker compose up -d`.
-4. **In LogBrief**, take over `queries` and `field_names` from
-   [`config.example.yaml`](config.example.yaml), in `config.yaml` or in the web interface.
+4. **In LogBrief** there is nothing to do: within an hour it finds the logs and uses the queries of
+   [`config.example.yaml`](config.example.yaml) by itself. The page "Queries" of the settings has a
+   button to look at once.
 5. Log in once with a wrong password and look at the logs in the web interface, or run
    `docker compose run --rm logbrief run --dry-run`.
 
@@ -43,7 +44,7 @@ Nextcloud or an SSH server, a small collector of its own reads the logs.
 
 Loki hands out all logs without a password. A machine in a DMZ should therefore only be able to
 deliver: add [`receiver.alloy`](receiver.alloy) to the `config.alloy` next to Loki, open its port
-3501 there for the service `alloy`, allow only that port in the firewall, and enter it as
+3503 there for the service `alloy`, allow only that port in the firewall, and enter it as
 `RECEIVER`. It works like in [the example for Nginx Proxy Manager](../nginx-proxy-manager/), and
 both can run side by side.
 

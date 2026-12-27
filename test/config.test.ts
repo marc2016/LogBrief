@@ -41,11 +41,92 @@ test('the example configurations are valid', () => {
     'examples/generic/config.example.yaml',
     'examples/nginx-proxy-manager/config.example.yaml',
     'examples/logins/config.example.yaml',
+    'examples/pi-hole/config.example.yaml',
+    'examples/home-assistant/config.example.yaml',
   ];
   for (const file of files) {
     const config = parseConfig(readFileSync(file, 'utf8'));
     assert.equal(config.claude.language, 'de', file);
   }
+});
+
+/** What the expressions of a query in an example read from a line. */
+function readLine(example: string, name: string, line: string): Record<string, string> {
+  const { queries } = parseConfig(readFileSync(`examples/${example}/config.example.yaml`, 'utf8'));
+  const { parse } = queries.find((query) => query.name === name)!;
+  assert.ok(parse && 'regex' in parse);
+  return Object.assign(
+    {},
+    ...parse.regex.map((regex) => ({ ...line.match(regex.replaceAll('?P<', '?<'))?.groups })),
+  );
+}
+
+test('the Pi-hole example reads who was blocked, whatever the domain contains', () => {
+  const read = (name: string, rest: string) =>
+    readLine('pi-hole', name, `Dec 27 11:03:14 dnsmasq[202]: ${rest}`);
+  const client = '192.168.1.40';
+  assert.deepEqual(
+    read('pihole-queries', `UDP 7 ${client}/4711 query[A] a from 203.org from ${client}`),
+    { client },
+  );
+  // Also without UDP or TCP in front.
+  assert.deepEqual(
+    read('pihole-queries', '7 2001:db8::7/4711 query[AAAA] a.org from 2001:db8::7'),
+    {
+      client: '2001:db8::7',
+    },
+  );
+  for (const reason of [
+    'gravity blocked',
+    'regex denied',
+    'exactly denied',
+    'gravity blocked (CNAME)',
+    'blocked upstream with 0.0.0.0',
+  ])
+    assert.deepEqual(
+      read('pihole-blocked', `UDP 7 ${client}/4711 ${reason} ads.example.org is 0.0.0.0`),
+      { client, domain: 'ads.example.org' },
+    );
+  assert.deepEqual(
+    readLine(
+      'pi-hole',
+      'pihole-rate-limit',
+      `2026-12-27 11:03:14.905 CET [202M] INFO: Rate-limiting ${client} for at least 11 seconds`,
+    ),
+    { client },
+  );
+});
+
+test('the Home Assistant example reads the address and not the name of the browser', () => {
+  const line = (rest: string) => `2026-12-27 11:03:14.132+01:00 WARNING (MainThread) ${rest}`;
+  const ban = '[homeassistant.components.http.ban]';
+  assert.deepEqual(
+    readLine(
+      'home-assistant',
+      'ha-refused',
+      line(
+        `${ban} Login attempt or request with invalid authentication from tablet.lan (192.168.1.50). ` +
+          `Requested URL: '/auth/login_flow/1'. (x) from y (203.0.113.9)`,
+      ),
+    ),
+    { client: '192.168.1.50' },
+  );
+  assert.deepEqual(
+    readLine(
+      'home-assistant',
+      'ha-banned',
+      line(`${ban} Banned IP 203.0.113.7 for too many login attempts`),
+    ),
+    { client: '203.0.113.7' },
+  );
+  assert.deepEqual(
+    readLine(
+      'home-assistant',
+      'ha-errors',
+      '2026-12-27 11:03:01.691 ERROR (Thread-5 (loop)) [homeassistant.config] Error [x] (y) [z]',
+    ),
+    { level: 'ERROR', component: 'homeassistant.config' },
+  );
 });
 
 /** The fields that a query of an example reads from a line. */
@@ -129,6 +210,37 @@ test('the IPFire example reads the alerts of the intrusion prevention system', (
       dst: '2001:db8::1',
     },
   );
+});
+
+test('the IPFire example reads devices, also with a misleading name', () => {
+  const { queries } = parseConfig(readFileSync('examples/ipfire/config.example.yaml', 'utf8'));
+  const { parse, logql, claude } = queries.find((query) => query.name === 'devices')!;
+  assert.equal(claude, false);
+  assert.ok(parse && 'regex' in parse);
+  const wanted = new RegExp(/`(.*)`/.exec(logql)![1]!);
+  const read = (line: string) =>
+    wanted.test(line) &&
+    Object.assign(
+      {},
+      ...parse.regex.map((regex) => ({ ...line.match(regex.replaceAll('?P<', '?<'))?.groups })),
+    );
+  const device = { ip: '192.168.1.50', mac: '02:00:5e:10:00:01', net: 'green0' };
+  const start = 'dhcpd: DHCPACK on 192.168.1.50 to 02:00:5e:10:00:01';
+  assert.deepEqual(read(`${start} (Chromecast) via green0`), { ...device, device: 'Chromecast' });
+  assert.deepEqual(read(`${start} via green0`), device);
+  const faked = 'x) via blue0 dhcpd: DHCPACK on 192.168.1.9 to 02:00:5e:10:00:09 (y';
+  assert.deepEqual(read(`${start} (${faked}) via green0`), { ...device, device: faked });
+  assert.equal(
+    read(`dhcpd[7]: DHCPREQUEST for 192.168.1.50 from 02:00:5e:10:00:01 (${start}) via green0`),
+    false,
+  );
+});
+
+test('new_by names fields of the count', () => {
+  const [problem] = problems(() =>
+    parseConfig(minimal.replace('by: [client]', 'by: [client]\n        new_by: [port]')),
+  );
+  assert.match(problem!, /new_by\[0\].*"port" is not one of by/);
 });
 
 test('every mistake is named with its line', () => {

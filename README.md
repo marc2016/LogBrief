@@ -35,6 +35,10 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
   through the reverse proxy, also if it runs on another machine
 - [`examples/logins/`](examples/logins/): failed logins to Nextcloud and by SSH, with a message at
   once when they pile up
+- [`examples/pi-hole/`](examples/pi-hole/): which devices ask, what is blocked, and what Pi-hole
+  complains about
+- [`examples/home-assistant/`](examples/home-assistant/): refused logins, banned addresses and
+  errors
 - [`examples/generic/`](examples/generic/): a start for other logs
 
 ## How it works
@@ -70,7 +74,8 @@ bash install.sh
 
 The script asks for everything in a menu, in German or English, writes `.env` and
 `config.yaml`, and starts LogBrief with Docker Compose. It sets up either everything
-for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs.
+for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs, with
+the queries of one of the examples.
 If Docker is missing on Linux, it offers to install it. Run it again to see a trial report, to
 change settings or to update.
 
@@ -91,7 +96,7 @@ curl -fsSL $from/config.example.yaml -o config.yaml
 curl -fsSL $from/.env.example -o .env && chmod 600 .env
 ```
 
-For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
+For one of the examples, take its `config.example.yaml` as `config.yaml`.
 
 1. Create a token with `claude setup-token` on a machine with Claude Code and put it into
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
@@ -100,7 +105,7 @@ For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
    as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. For ntfy, think of a topic that
    cannot be guessed, put it there as `NTFY_TOPIC` and subscribe to it in the ntfy app. Without
    any, the reports are only in the web interface.
-3. Adapt `config.yaml`: the address of Loki and your queries. Inside the container,
+3. Adapt `config.yaml`: the address of Loki, and queries for logs without a template. Inside the container,
    `localhost` is the container itself, so use the name or address of the machine.
 4. Check it, try it and start it:
 
@@ -121,7 +126,8 @@ report at once.
 | Section       | What it sets                                                                          |
 | ------------- | ------------------------------------------------------------------------------------- |
 | `source`      | Address of Loki, and lines that must always exist (`heartbeat`)                       |
-| `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count  |
+| `templates`   | Which of the queries that LogBrief brings along are used (`detect`, `off`)            |
+| `queries`     | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count       |
 | `field_names` | What the fields are called in the report                                              |
 | `schedule`    | Time, period and time zone                                                            |
 | `watch`       | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)         |
@@ -138,7 +144,8 @@ report at once.
 
 `new: alert` on a count is what puts new values at the very top and sends them
 within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
-first daily report to compare with. That is decided by comparing
+first daily report to compare with. With `new_by`, only some of the fields decide what is new, and
+`remember_days` on a count remembers its values for longer. That is decided by comparing
 the numbers, not by Claude.
 
 `burst: { lines: 10, within: 10m }` on a count sends a message as soon as so many lines with the
@@ -151,6 +158,28 @@ values.
 
 Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both
 can also be set in the web interface.
+
+### Templates
+
+LogBrief brings along the queries of its [examples](examples/), except the generic one. It looks in
+Loki at the start and once an hour for logs with the labels that the example gives them. If there
+were lines within the last seven days, the queries are used from then on, and an update of LogBrief
+updates them as well. The page "Queries" of the settings shows what was found. Each query can go to
+the report and Claude, only to the report, or nowhere; in `config.yaml`:
+
+```yaml
+templates:
+  detect: true # false: only the queries below
+  off: [npm-streams, pi-hole] # queries, or whole examples by their folder
+  without_claude: [blocked]
+```
+
+- A query of your own goes before a template with the same name or the same `logql`. If it is an
+  unchanged copy of the template, the template replaces it, so that it stays up to date.
+- Claude also gets the hints of the examples that are used, after your own.
+- Firewalls see thousands of addresses. Raise `source.max_series` and `max_query_series` in Loki,
+  as [the IPFire example](examples/ipfire/) does.
+- For logs with other labels, copy the queries and adapt them.
 
 ### Country and provider
 

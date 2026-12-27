@@ -94,3 +94,58 @@ SHALL send a message at once when they pile up, and SHALL keep the user names fr
 
 - **WHEN** Nextcloud logs something else than a failed login
 - **THEN** the line does not leave the machine
+
+### Requirement: The Pi-hole example
+
+The example for Pi-hole SHALL report which devices ask and what was blocked, and SHALL NOT list
+the domains that were not blocked.
+
+#### Scenario: A domain is blocked
+
+- **WHEN** Pi-hole blocks a domain by a list, an own entry or the answer of the upstream server
+- **THEN** the report has the domain and the device
+
+#### Scenario: A new device
+
+- **WHEN** a device asks that was not there before
+- **THEN** it is marked as new
+
+#### Scenario: A domain that looks like an address
+
+- **WHEN** the domain asked for contains text that looks like another device
+- **THEN** the real device is counted
+
+### Requirement: The Home Assistant example
+
+The example for Home Assistant SHALL send refused logins and bans of new addresses at once, and
+SHALL report which parts have errors.
+
+#### Scenario: A wrong password
+
+- **WHEN** an address that was not there before is refused
+- **THEN** a message with this address is sent at once, whatever the browser calls itself
+
+#### Scenario: The system log of Home Assistant OS
+
+- **WHEN** an app delivers the logs of the whole system
+- **THEN** only the lines of Home Assistant itself are kept
+
+### Requirement: New devices in the IPFire example
+
+The IPFire example SHALL report a device at once when it gets an address from the DHCP server of
+the firewall and its hardware address was not seen within a year.
+
+#### Scenario: A new device
+
+- **WHEN** IPFire hands out an address to a hardware address that was not there before
+- **THEN** a message names the device, its address, its hardware address and its network
+
+#### Scenario: A known device gets another address
+
+- **WHEN** a device that was seen before gets another address or changes its name
+- **THEN** no message is sent
+
+#### Scenario: A device with a misleading name
+
+- **WHEN** the name of a device contains text that looks like another DHCP message
+- **THEN** the real address, hardware address and network are reported

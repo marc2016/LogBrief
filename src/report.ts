@@ -2,7 +2,7 @@
 // Claude's rating cannot remove it or make it look harmless.
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
-import type { Config } from './config.ts';
+import { type Config, fieldName, type Query } from './config.ts';
 import { type FindOrigin, type Origin, originText } from './origins.ts';
 import { PrivateValue } from './privacy.ts';
 import type { Timeline, Window } from './summary.ts';
@@ -78,13 +78,13 @@ export interface QueryFailure {
 
 type Draft = Omit<Report, 'kind' | 'note' | 'status' | 'headline' | 'rating'>;
 
-export const countTitle = (config: Config, count: { by: string[]; title?: string | undefined }) =>
-  count.title ?? count.by.map((field) => config.field_names[field] ?? field).join(', ');
+export const countTitle = (config: Config, query: Query, count: Query['count'][number]) =>
+  count.title ?? count.by.map((field) => fieldName(config, query, field)).join(', ');
 
 /** The values of an entry with the names of their fields, without empty ones. */
-export const fieldsOf = (config: Config, by: string[], values: string[]) =>
+export const fieldsOf = (config: Config, query: Query, by: string[], values: string[]) =>
   by.flatMap((field, f): [string, string][] =>
-    values[f] ? [[config.field_names[field] ?? field, values[f]]] : [],
+    values[f] ? [[fieldName(config, query, field), values[f]]] : [],
   );
 
 /** Everything but the rating. */
@@ -113,10 +113,10 @@ export function draftReport(
     const query = config.queries.find(({ name }) => name === result.name)!;
     const counts = result.counts.map((count, i): ReportCount => {
       const settings = query.count[i]!;
-      const title = countTitle(config, settings);
+      const title = countTitle(config, query, settings);
       const compared = settings.new !== 'ignore';
       const entries = count.entries.map((entry): ReportEntry => ({
-        fields: fieldsOf(config, count.by, entry.values),
+        fields: fieldsOf(config, query, count.by, entry.values),
         count: entry.count,
         // If the last run did not get all values, those missing there are likely old.
         isNew: compared && entry.isNew && (settings.new === 'alert' || !count.uncertain),
@@ -177,16 +177,13 @@ export function originsOf(
  * What Claude gets to see of it: counts, no log lines. Addresses are still in it, and the values
  * of private fields as PrivateValue.
  */
-export function summaryForClaude(
-  draft: Draft,
-  config: Pick<Config, 'queries' | 'field_names' | 'origin'>,
-): unknown {
+export function summaryForClaude(draft: Draft, config: Config): unknown {
   const withOrigins = config.origin.claude;
   // By the name shown, so that a field private in one query is not told by another one.
   const hidden = new Set(
-    config.queries.flatMap((query) =>
-      query.private.map((field) => config.field_names[field] ?? field),
-    ),
+    config.queries
+      .flatMap((query) => query.private)
+      .flatMap((field) => config.queries.map((query) => fieldName(config, query, field))),
   );
   const origins = (fields: ReportEntry['fields']) =>
     fields.flatMap(([name, value]): [string, string][] => {

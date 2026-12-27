@@ -67,13 +67,16 @@ export async function checkBursts(options: {
           values: by.map((name) => clean(labels[name] ?? '')),
           count: Math.max(...points.map(([, lines]) => lines)),
         }))
-        .filter((one) => one.values.some((value) => value !== '') && !(keyOf(one.values) in quiet))
+        .filter(
+          (one) =>
+            one.values.some((value) => value !== '') && !(keyOf({ by }, one.values) in quiet),
+        )
         .sort((a, b) => b.count - a.count);
       for (const entry of entries) {
-        quiet[keyOf(entry.values)] = now;
+        quiet[keyOf({ by }, entry.values)] = now;
         bursts.push({
-          title: `${query.title ?? query.name}: ${countTitle(config, count)}`,
-          fields: fieldsOf(config, by, entry.values),
+          title: `${query.title ?? query.name}: ${countTitle(config, query, count)}`,
+          fields: fieldsOf(config, query, by, entry.values),
           count: entry.count,
           isNew: false,
           within: burst.within,

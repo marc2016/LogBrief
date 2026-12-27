@@ -97,6 +97,19 @@ test('from the first run to a new opening', async () => {
   assert.equal(third.report.status, 'ok');
 });
 
+test('Claude does not get a query with claude: false', async () => {
+  const { claude, options, config } = setUp();
+  config.queries[0]!.claude = false;
+  await runOnce(options(start, lokiWith(['443'])));
+  const { report } = await runOnce(options(start + day, lokiWith(['443', '31337'])));
+  assert.equal(report.status, 'attention');
+  assert.deepEqual(report.alerts[0]!.fields, [['dpt', '31337']]);
+  assert.equal(report.sections.length, 2);
+  const calls = claude.calls();
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(({ input }) => input.includes('blocked') && !/31337|forwards/.test(input)));
+});
+
 test('the report has the origin of an address, and Claude only if wanted', async () => {
   for (const wanted of [false, true]) {
     const { directory, claude, options, config } = setUp(`origin: { claude: ${wanted} }`);

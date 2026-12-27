@@ -1,0 +1,79 @@
+# LogBrief for the log of Home Assistant. Copy to config.yaml and adapt it, or take over only
+# the queries and field names into a configuration that you already have.
+
+source:
+  url: http://loki:3100
+  # No heartbeat: Home Assistant only logs warnings and errors by itself, so a quiet day is a
+  # good one. With other logs in the same Loki, use theirs.
+  max_series: 500
+
+# The expressions start at the beginning of the line and stop before the browser name, which
+# the visitor chooses and could use to fake an address.
+queries:
+  # Wrong passwords and expired tokens. An address that was not there before is sent at once.
+  - name: ha-refused
+    title: Abgewiesene Anmeldungen an Home Assistant
+    logql: '{job="homeassistant"} |= "[homeassistant.components.http.ban] Login attempt or request with invalid authentication from "'
+    parse:
+      regex: '^\S+ \S+ WARNING \(.*?\) \[homeassistant\.components\.http\.ban\] Login attempt or request with invalid authentication from \S+ \((?P<client>[^)]+)\)'
+    count:
+      - by: [client]
+        title: Abgewiesen
+        new: alert
+
+  # Only with ip_ban_enabled in Home Assistant.
+  - name: ha-banned
+    title: Von Home Assistant gesperrte Adressen
+    logql: '{job="homeassistant"} |= "[homeassistant.components.http.ban] Banned IP "'
+    parse:
+      regex: '^\S+ \S+ WARNING \(.*?\) \[homeassistant\.components\.http\.ban\] Banned IP (?P<client>\S+) for too many login attempts'
+    count:
+      - by: [client]
+        title: Gesperrt
+        new: alert
+
+  # Which part has errors. A part that had none before is marked as new.
+  - name: ha-errors
+    title: Fehler in Home Assistant
+    logql: '{job="homeassistant"} |~ `^\S+ \S+ (ERROR|CRITICAL) \(`'
+    parse:
+      regex: '^\S+ \S+ (?P<level>ERROR|CRITICAL) \(.*?\) \[(?P<component>[^\]]+)\] '
+    count:
+      - by: [component, level]
+        title: Bereich
+
+field_names:
+  client: Von
+  component: Bereich
+  level: Stufe
+
+schedule:
+  time: '07:00'
+  period: 24h
+  timezone: Europe/Berlin
+
+compare:
+  remember_days: 30
+
+known: []
+  # - label: Tablet an der Wand
+  #   match: { client: 192.168.1.50 }
+  #   queries: [ha-refused]
+
+privacy:
+  replace: all
+
+claude:
+  model: sonnet
+  language: de
+  hints: |
+    Die Logs mit ha im Namen stammen von Home Assistant, der Steuerung für das Smart Home.
+
+# All optional. Without one, the reports are only in the web interface.
+delivery:
+  # pushover: {} # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # ntfy: # NTFY_TOPIC in .env
+  #   server: https://ntfy.sh
+
+web:
+  port: 8080

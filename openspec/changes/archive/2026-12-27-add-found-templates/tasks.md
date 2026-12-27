@@ -1,0 +1,4 @@
+- [x] 1.1 Read the examples as templates and find their logs in Loki
+- [x] 1.2 Combine them with the configuration, without counting anything twice
+- [x] 1.3 Page of the queries with a choice for each one, and a button to look for logs
+- [x] 1.4 Image, README and tests, also with a real Loki

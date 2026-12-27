@@ -10,6 +10,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source=https://raw.githubusercontent.com/marc2016/LogBrief/main
+examples=https://github.com/marc2016/LogBrief/tree/main/examples
 compose_docs=https://docs.docker.com/compose/install/
 lang=en
 docker=(docker)
@@ -92,7 +93,8 @@ ask_secret() {
 
 # What the script needs besides itself, when it was downloaded alone.
 files=(
-  .env.example compose.yaml config.example.yaml examples/generic/config.example.yaml
+  .env.example compose.yaml config.example.yaml
+  examples/{generic,home-assistant,nginx-proxy-manager,pi-hole}/config.example.yaml
   examples/ipfire/{.env.example,compose.yaml,config.alloy,config.example.yaml,loki.yaml}
   examples/ipfire/grafana/dashboards/ipfire.json
   examples/ipfire/grafana/provisioning/{dashboards/dashboards,datasources/loki}.yaml
@@ -455,15 +457,19 @@ write_files() {
 settings() {
   loki_url='' report_time='' delivery='' new_language='' topic=''
   web_address='' web_password='' grafana_password='' template=''
-  own_queries=false
+  own_queries=false example=''
   if ! configured; then
     new_language="$lang"
     template="$dir/config.example.yaml"
     if [ "$setup" = logbrief ]; then
       menu "$(t 'Welche Logs liegen in Loki?' 'Which logs are in Loki?')" \
         ipfire "$(t 'Von der Firewall IPFire' 'From the firewall IPFire')" \
+        nginx-proxy-manager "$(t 'Vom Nginx Proxy Manager' 'From Nginx Proxy Manager')" \
+        pi-hole "$(t 'Von Pi-hole' 'From Pi-hole')" \
+        home-assistant "$(t 'Von Home Assistant' 'From Home Assistant')" \
         generic "$(t 'Andere (Beispiel zum Anpassen)' 'Others (an example to adapt)')"
-      template="$root/examples/$choice/config.example.yaml"
+      example="$choice"
+      template="$root/examples/$example/config.example.yaml"
       own_queries=true
     fi
   fi
@@ -488,6 +494,11 @@ settings() {
     heading 'Noch ein Schritt' 'One more step'
     say "Passe die Abfragen in $dir/config.yaml an die Labels in deinem Loki an." \
       "Adapt the queries in $dir/config.yaml to the labels in your Loki."
+    case "$example" in
+      nginx-proxy-manager | pi-hole | home-assistant)
+        say "Sie passen schon, wenn die Logs so nach Loki kommen: $examples/$example" \
+          "They fit already if the logs get into Loki this way: $examples/$example" ;;
+    esac
     menu "$(t 'Wie weiter?' 'What next?')" \
       later "$(t 'Erst anpassen, danach bash install.sh noch einmal aufrufen' 'Adapt them first, then run bash install.sh again')" \
       start "$(t 'Die Abfragen passen schon, jetzt starten' 'The queries fit already, start now')"
