@@ -1,0 +1,105 @@
+# LogBrief for the logs of Pi-hole. Copy to config.yaml and adapt it, or take over only the
+# queries, field names and known entries into a configuration that you already have.
+
+source:
+  url: http://loki:3100
+  heartbeat: '{job="pihole"}'
+  # Must not be higher than max_query_series in Loki, which is 500 if not set there. With many
+  # devices, more than 500 domains may be blocked in a day; then raise both.
+  max_series: 500
+
+# The first three need misc.extraLogging in Pi-hole, so that each line has the address of the
+# device. The expressions read it from the start of the line, because the domain comes from
+# whoever asks and may contain anything, even another address.
+queries:
+  # Only who asked, not for what. A device that was not there before is marked as new.
+  - name: pihole-queries
+    title: DNS-Anfragen
+    logql: '{job="pihole", filename=~".*/pihole.log"} |~ `^\w+ +\d+ [\d:]+ dnsmasq\[\d+\]: ([A-Z]+ )?\d+ \S+/\d+ query\[`'
+    parse:
+      regex: 'dnsmasq\[\d+\]: (?:[A-Z]+ )?\d+ (?P<client>\S+)/\d+ query\['
+    count:
+      - by: [client]
+        title: Gerät
+
+  # Domains on the blocklists and on your own.
+  - name: pihole-blocked
+    title: Von Pi-hole geblockt
+    logql: '{job="pihole", filename=~".*/pihole.log"} |~ `^\w+ +\d+ [\d:]+ dnsmasq\[\d+\]: ([A-Z]+ )?\d+ \S+/\d+ (gravity blocked|regex denied|exactly denied|blocked upstream) `'
+    parse:
+      regex: 'dnsmasq\[\d+\]: (?:[A-Z]+ )?\d+ (?P<client>\S+)/\d+ (?:gravity blocked|regex denied|exactly denied|blocked upstream with \S+)(?: \(CNAME\))? (?P<domain>.+) is '
+    count:
+      - by: [client]
+        title: Gerät
+        new: ignore # pihole-queries already marks new devices
+      # These domains go to Claude. Take this count out if you do not want that.
+      - by: [domain]
+        title: Domain
+        new: ignore # other advertising every day
+
+  # A device that asks far too often has a fault, or something on it that does not belong there.
+  - name: pihole-rate-limit
+    title: Geräte mit zu vielen Anfragen
+    logql: '{job="pihole", filename=~".*/FTL.log"} |~ `^[-\d]+ [\d:.]+ [^\[]*\[[^\]]+\] \w+: Rate-limiting `'
+    parse:
+      regex: ': Rate-limiting (?P<client>\S+) for at least'
+    count:
+      - by: [client]
+        title: Gerät
+
+  # What Pi-hole itself complains about, for example lists that it could not download.
+  - name: pihole-problems
+    title: Meldungen von Pi-hole
+    logql: '{job="pihole", filename=~".*/FTL.log"} |~ `^[-\d]+ [\d:.]+ [^\[]*\[[^\]]+\] (WARNING|ERROR|CRIT): `'
+    parse:
+      regex: '^[-\d]+ [\d:.]+ [^\[]*\[[^\]]+\] (?P<level>WARNING|ERROR|CRIT): (?P<message>.+)$'
+    count:
+      - by: [level, message]
+        title: Meldung
+
+field_names:
+  client: Gerät
+  domain: Domain
+  level: Stufe
+  message: Meldung
+
+schedule:
+  time: '07:00'
+  period: 24h
+  timezone: Europe/Berlin
+
+# A network always has something to ask, so silence means that the logs do not arrive.
+watch:
+  silence: 1h
+
+compare:
+  # Who was there within the last 30 days is not marked as new again.
+  remember_days: 30
+
+known:
+  # Pi-hole asks itself all the time whether it still answers.
+  - label: Pi-hole selbst
+    match: { client: [127.0.0.1, '::1'] }
+    queries: [pihole-queries, pihole-blocked]
+  # - label: Fernseher
+  #   match: { client: 192.168.1.40 }
+  #   queries: [pihole-blocked]
+
+privacy:
+  replace: all
+
+claude:
+  model: sonnet
+  language: de
+  hints: |
+    Die Logs mit pihole im Namen stammen von Pi-hole, dem DNS-Server im Heimnetz, der Werbung
+    und Tracker blockt. Geblockte Domains sind normal und kein Angriff.
+
+# All optional. Without one, the reports are only in the web interface.
+delivery:
+  # pushover: {} # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # ntfy: # NTFY_TOPIC in .env
+  #   server: https://ntfy.sh
+
+web:
+  port: 8080
