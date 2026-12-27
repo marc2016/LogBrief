@@ -73,8 +73,6 @@ const en = {
     newest: (count: string) => `The newest ${count} lines`,
     found: (count: string) => `${count} lines`,
     notFound: 'This page does not exist.',
-    status: 'Status',
-    result: 'Result',
   },
 };
 
@@ -149,8 +147,6 @@ const de: Texts = {
     newest: (count) => `Die neuesten ${count} Zeilen`,
     found: (count) => `${count} Zeilen`,
     notFound: 'Diese Seite gibt es nicht.',
-    status: 'Status',
-    result: 'Ergebnis',
   },
 };
 

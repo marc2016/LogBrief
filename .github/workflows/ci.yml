@@ -30,6 +30,8 @@ jobs:
         run: npm run format:check
       - name: Check types
         run: npm run typecheck
+      - name: Check that the stylesheet is up to date
+        run: npm run css && git diff --exit-code src/web.css
       - name: Test
         run: npm test
       - name: Test the issue scripts

@@ -131,7 +131,9 @@ Secrets are only in `.env`; [`.env.example`](.env.example) lists them.
 ## Web interface
 
 With `web` in the configuration there is a small web interface on port 8080: the last report
-with what has to be done, all older ones, and the logs with their fields as columns.
+with what has to be done, all older ones, and the logs with their fields as columns. It has the
+look of [shadcn/ui](https://ui.shadcn.com), follows the light or dark theme of your device and
+works on a phone.
 
 The button on the start page makes a report at once and sends it like the daily one, which still
 comes at its time. Each one uses some of your Claude subscription or API credit. Nothing else can

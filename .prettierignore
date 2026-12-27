@@ -2,3 +2,6 @@
 .claude/
 openspec/
 package-lock.json
+
+# Written by npm run css
+src/web.css

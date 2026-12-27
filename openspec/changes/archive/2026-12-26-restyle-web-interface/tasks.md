@@ -1,0 +1,4 @@
+- [x] 1.1 Theme, components and stylesheet
+- [x] 1.2 All pages, with tests
+- [x] 1.3 Look at every page in both themes, wide and on a phone
+- [x] 1.4 CI check, README and AGENTS.md
