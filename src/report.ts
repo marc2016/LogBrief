@@ -69,7 +69,7 @@ export interface Outage {
 export interface Report {
   version: 1;
   /** Set for a weekly report, and for a message between the reports: what it is about. */
-  kind?: 'logs' | 'new' | 'week' | undefined;
+  kind?: 'logs' | 'new' | 'test' | 'week' | undefined;
   /** The text of such a message. */
   note?: string | undefined;
   /** When it was made, in seconds since 1970. */
@@ -344,6 +344,27 @@ export function outageMessage(
   };
 }
 
+/** The message that shows whether a way of delivery works. It is sent, but not kept. */
+export function testMessage(config: Config, created: number): Report {
+  const { language } = config.claude;
+  const t = texts[language];
+  return {
+    version: 1,
+    kind: 'test',
+    created,
+    language,
+    timezone: config.schedule.timezone,
+    window: { start: created, end: created },
+    status: 'ok',
+    headline: t.testHeadline,
+    note: t.testNote,
+    alerts: [],
+    baseline: [],
+    problems: [],
+    sections: [],
+  };
+}
+
 /** The message about new values between the daily reports. It is sent, but not kept. */
 export function alertMessage(config: Config, draft: Draft): Report {
   // Only what is new; the numbers around it and their problems are for the daily report.
@@ -387,7 +408,8 @@ export function formatters(report: Pick<Report, 'language' | 'timezone'>) {
 
 export function reportTitle({ kind, language, status }: Report): string {
   const t = texts[language];
-  return `LogBrief${kind === 'week' ? `, ${t.week.name}` : ''}: ${t.status[status]}`;
+  const name = kind === 'week' ? `LogBrief, ${t.week.name}` : 'LogBrief';
+  return `${name}: ${kind === 'test' ? t.testTitle : t.status[status]}`;
 }
 
 /** The share by which something became more, or less if it is negative. */

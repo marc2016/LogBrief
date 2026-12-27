@@ -328,6 +328,72 @@ test('a refused form is shown again, without the secrets that were typed', async
   assert.deepEqual(settings.changed, []);
 });
 
+test('a way of delivery is saved and tested with one button', async (context) => {
+  const { settings, get, post } = await open(context);
+  const sent: Record<string, unknown>[] = [];
+  const answers = [
+    [200, '{"status":1}'],
+    [
+      400,
+      `{"token":"invalid","errors":["application token ${pushover.PUSHOVER_TOKEN} is invalid"]}`,
+    ],
+    [500, 'busy'],
+  ] as const;
+  const { fetch } = globalThis;
+  context.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (!url.startsWith('https://api.pushover.net/')) return fetch(url, init);
+    const [status, body] = answers[sent.length]!;
+    sent.push(JSON.parse(init!.body as string));
+    return new Response(body, { status });
+  });
+  const path = '/settings/delivery/test/pushover';
+  const on = { 'delivery.pushover': 'true' };
+
+  const incomplete = await post(path, on);
+  assert.equal(incomplete.status, 422);
+  assert.match(incomplete.body, /Das fehlt noch/);
+  assert.equal(sent.length, 0);
+
+  // Another way that is switched on as well is not tested.
+  const ntfy = { 'delivery.ntfy': 'true', 'delivery.ntfy.server': 'http://127.0.0.1:59999' };
+  const good = await post(path, { ...on, ...pushover, ...ntfy, NTFY_TOPIC: 'topic' });
+  assert.equal(good.status, 200);
+  assert.match(good.body, /Gespeichert und Testnachricht per Pushover verschickt/);
+  assert.deepEqual(sent, [
+    {
+      token: pushover.PUSHOVER_TOKEN,
+      user: pushover.PUSHOVER_USER,
+      title: 'LogBrief: Testnachricht',
+      message: 'Der Versand funktioniert\n\nHier kommen die Berichte von LogBrief an.\n',
+      priority: 0,
+    },
+  ]);
+  assert.deepEqual(settings.config.delivery.pushover, {});
+
+  const refused = await post(path, on);
+  assert.equal(refused.status, 200);
+  assert.match(refused.body, /ging nicht raus[^]*answer 400: application token \*\*\* is invalid/);
+  assert.ok(!refused.body.includes(pushover.PUSHOVER_TOKEN));
+  // Somebody is waiting, so it is not tried again.
+  assert.match((await post(path, on)).body, /answer 500: busy/);
+  assert.equal(sent.length, 3);
+
+  // Reloading the page shows it without sending, and what is switched off is only saved.
+  assert.equal((await get(path)).status, 200);
+  assert.equal((await post(path, {})).status, 303);
+  assert.equal((await post(path, on, { authorization: 'Basic eA==' })).status, 401);
+  assert.equal((await post(path, { ...on, token: 'x' })).status, 403);
+  assert.equal((await post('/settings/delivery/test/nope', on)).status, 405);
+  assert.equal(sent.length, 3);
+});
+
+test('a test says what is missing instead of sending without it', async (context) => {
+  const env = { WEB_PASSWORD: password };
+  const { post } = await open(context, env, 'delivery: { pushover: {} }\n');
+  const { body } = await post('/settings/delivery/test/pushover', { 'delivery.pushover': 'true' });
+  assert.match(body, /ging nicht raus[^]*Es fehlt noch: [^<]+, [^<]+</);
+});
+
 test('no page contains a secret', async (context) => {
   const env = { ...defaults, ...pushover };
   const { settings, get } = await open(context, env, 'delivery: { pushover: {} }\n');

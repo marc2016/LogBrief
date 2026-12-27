@@ -17,8 +17,6 @@ const shapes = {
   info: '<circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" />',
   'trending-up': '<path d="M16 7h6v6" /> <path d="m22 7-8.5 8.5-5-5L2 17" />',
   'trending-down': '<path d="M16 17h6v-6" /> <path d="m22 17-8.5-8.5-5 5L2 7" />',
-  'shield-check':
-    '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" />',
   play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />',
   'loader-circle': '<path d="M21 12a9 9 0 1 1-6.219-8.56" />',
   'arrow-right': '<path d="M5 12h14" /> <path d="m12 5 7 7-7 7" />',
@@ -52,6 +50,38 @@ export function icon(name: keyof typeof shapes, classes = 'size-4'): Html {
     ${new Html(shapes[name])}
   </svg>`;
 }
+
+/** The logo of LogBrief: a log file whose corner is the spark of the AI. Once per page. */
+export const logo = (classes: string): Html =>
+  html`<svg class="${classes} shrink-0" viewBox="0 0 64 64" aria-hidden="true">
+    <mask id="logo-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <path d="M0 0h64v64H0z" fill="#fff" />
+      <path
+        d="M17 27h10M17 38h19M17 49h24"
+        fill="none"
+        stroke="#000"
+        stroke-width="5.5"
+        stroke-linecap="round"
+      />
+      <path
+        d="M48 3Q50.8 14.2 62 17Q50.8 19.8 48 31Q45.2 19.8 34 17Q45.2 14.2 48 3z"
+        stroke="#000"
+        stroke-width="10"
+        stroke-linejoin="round"
+      />
+    </mask>
+    <path
+      d="M14 5h31a6 6 0 0 1 6 6v44a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6V11a6 6 0 0 1 6-6z"
+      fill="currentColor"
+      mask="url(#logo-cut)"
+    />
+    <path
+      class="fill-chart stroke-chart"
+      d="M48 3Q50.8 14.2 62 17Q50.8 19.8 48 31Q45.2 19.8 34 17Q45.2 14.2 48 3z"
+      stroke-width="2"
+      stroke-linejoin="round"
+    />
+  </svg>`;
 
 const icons: Record<Kind, keyof typeof shapes> = {
   ok: 'circle-check',
@@ -172,8 +202,9 @@ export const button = (content: Html | string) =>
   </button>`;
 
 /** For what is not the main thing to do on a page. */
-export const quietButton = (content: Html | string) =>
+export const quietButton = (content: Html | string, more: Html | false = false) =>
   html`<button
+    ${more}
     class="h-10 cursor-pointer border bg-background px-4 shadow-xs hover:bg-accent hover:text-accent-foreground sm:h-9 dark:border-input dark:bg-input/30 dark:hover:bg-input/50 ${buttonLook}"
   >
     ${content}
