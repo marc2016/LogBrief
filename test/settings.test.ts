@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ConfigError, secretNames } from '../src/config.ts';
 import { groupsOf, sectionNames, Settings } from '../src/settings.ts';
+import { saveReport } from '../src/storage.ts';
 import { texts } from '../src/texts.ts';
 import { createHandler } from '../src/web.ts';
 import { temporary, noSeries } from './helpers.ts';
@@ -228,12 +229,18 @@ async function open(context: TestContext, env: NodeJS.ProcessEnv = defaults, mor
     const response = await fetch(address + path, { headers });
     return { status: response.status, body: await response.text() };
   };
-  const post = async (path: string, fields: Record<string, string>, headers = login) => {
+  const post = async (
+    path: string,
+    fields: Record<string, string> | [string, string][],
+    headers = login,
+  ) => {
     const token = /name="token" value="([\w-]+)"/.exec((await get('/settings/claude')).body)?.[1];
     const response = await fetch(address + path, {
       method: 'POST',
       headers,
-      body: form({ token: token ?? '', ...fields }),
+      body: Array.isArray(fields)
+        ? new URLSearchParams([['token', token ?? ''], ...fields])
+        : form({ token: token ?? '', ...fields }),
       redirect: 'manual',
     });
     const location = response.headers.get('location');
@@ -251,6 +258,57 @@ test('a saved setting shows on the pages at once', async (context) => {
   assert.match((await get('/settings')).body, /06:30, Europe\/Berlin[^]*hier geändert/);
   assert.equal((await post('/settings/schedule/reset', {})).status, 303);
   assert.match((await get('/settings/schedule')).body, /value="07:00"/);
+});
+
+test('services that were seen can be set, and an empty one is recognised again', async (context) => {
+  const { settings, get, post } = await open(context);
+  const window = { start: 0, end: 86_400 };
+  const hosts = ['cloud.example.org', '"><script>', 'grafana.example.org'];
+  saveReport(settings.config.storage.directory, {
+    version: 1,
+    created: 86_400,
+    language: 'de',
+    timezone: 'UTC',
+    window,
+    status: 'ok',
+    headline: '',
+    alerts: [],
+    baseline: [],
+    problems: [],
+    sections: [
+      {
+        name: 'blocked',
+        title: 'Zugriffe',
+        window,
+        total: 3,
+        known: 0,
+        counts: [
+          {
+            title: 'Dienst',
+            entries: hosts.map((host) => ({ fields: [['Dienst', host]], count: 1, isNew: false })),
+            different: 3,
+            otherNew: 0,
+          },
+        ],
+      },
+    ],
+  });
+  const before = (await get('/settings/services')).body;
+  assert.match(before, /value="cloud\.example\.org"/);
+  assert.match(before, /value="grafana\.example\.org"[^]*placeholder="Grafana"/);
+  assert.doesNotMatch(before, /<script>|value="&quot;/);
+
+  const pairs = (...names: string[]): [string, string][] =>
+    names.flatMap((name, i): [string, string][] => [
+      ['services.value', ['cloud.example.org', 'grafana.example.org', ''][i]!],
+      ['services.name', name],
+    ]);
+  assert.equal((await post('/settings/services', pairs('Nextcloud', '', 'x'))).status, 303);
+  assert.deepEqual(settings.config.services, { 'cloud.example.org': 'Nextcloud' });
+  assert.match((await get('/')).body, /logos\/nextcloud\.svg[^]*cloud\.example\.org/);
+  assert.equal((await post('/settings/services', pairs('', '', ''))).status, 303);
+  assert.deepEqual(settings.config.services, {});
+  assert.equal(settings.isChanged('services'), false);
 });
 
 test('a refused form is shown again, without the secrets that were typed', async (context) => {

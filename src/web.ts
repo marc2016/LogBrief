@@ -27,6 +27,7 @@ import {
 } from './report.ts';
 import { nextRun } from './schedule.ts';
 import type { Runs } from './serve.ts';
+import { logoPicture, mayBeService, servicesIn } from './services.ts';
 import type { Settings } from './settings.ts';
 import { createSettingsPages } from './settings-page.ts';
 import {
@@ -141,16 +142,28 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
+  const findService = servicesIn(config.services);
+
   /** Short values such as addresses stay on one line, long ones may break anywhere. */
-  const valueCell = (findOrigin: FindOrigin, value: string, after: Html | false = false) => {
+  const valueCell = (
+    findOrigin: FindOrigin,
+    value: string,
+    after: Html | false = false,
+    withServices = false,
+  ) => {
     const origin = findOrigin(value);
+    const service = findService(value);
+    const below = (text: string) =>
+      html`<span class="block text-xs whitespace-normal text-muted-foreground">${text}</span>`;
+    const content = html`${value || '–'}${after}${service && below(service.name)}${
+      origin && below(originText(origin, language))
+    }`;
     return ui.tableCell(
-      html`${value || '–'}${after}${
-        origin &&
-        html`<span class="block text-xs whitespace-normal text-muted-foreground"
-          >${originText(origin, language)}</span
-        >`
-      }`,
+      service || (withServices && mayBeService(value))
+        ? html`<span class="flex items-center gap-3"
+            >${ui.serviceTile(service)}<span class="min-w-0">${content}</span></span
+          >`
+        : content,
       value.length <= 40 ? 'whitespace-nowrap' : 'min-w-48 wrap-anywhere',
     );
   };
@@ -162,6 +175,12 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
   function countTable(findOrigin: FindOrigin, entries: ReportEntry[]): Html {
     const names = namesOf(entries);
     const bars = entries.length > 1;
+    // Next to known services, the others get a picture as well, so that all are in line.
+    const withServices = new Set(
+      entries.flatMap(({ fields }) =>
+        fields.filter(([, value]) => findService(value)).map(([name]) => name),
+      ),
+    );
     const highest = Math.max(...entries.map((entry) => entry.count));
     const share = 'hidden w-1/3 min-w-20 sm:table-cell';
     return ui.table(
@@ -171,7 +190,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         const isNew = entry.isNew && html` ${ui.badge(t.newMark, 'attention')}`;
         const size = highest > 0 ? Math.max(1, (entry.count / highest) * 100) : 0;
         return html`<tr>
-          ${names.map((name, i) => valueCell(findOrigin, values.get(name) ?? '', i === 0 && isNew))}
+          ${names.map((name, i) => valueCell(findOrigin, values.get(name) ?? '', i === 0 && isNew, withServices.has(name)))}
           ${ui.tableCell(number(entry.count), 'text-right whitespace-nowrap tabular-nums')}
           ${bars && ui.tableCell(ui.bar(size), share)}
         </tr>`;
@@ -613,7 +632,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     response.setHeader(
       'content-security-policy',
-      "default-src 'none'; style-src 'self'; img-src data:; form-action 'self'; " +
+      "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; " +
         "base-uri 'none'; frame-ancestors 'none'",
     );
     response.setHeader('x-content-type-options', 'nosniff');
@@ -656,6 +675,11 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const target = `http://logbrief${request.url?.startsWith('/') ? request.url : '/'}`;
     const url = URL.canParse(target) ? new URL(target) : undefined;
     if (url?.pathname === '/style.css') return send(200, 'text/css', css);
+    const picture = logoPicture(/^\/logos\/([a-z0-9]+)\.svg$/.exec(url?.pathname ?? '')?.[1] ?? '');
+    if (picture) {
+      response.setHeader('cache-control', 'private, max-age=86400');
+      return send(200, 'image/svg+xml', picture);
+    }
     try {
       if (!url) throw new NotFound();
       send(200, 'text/html', (await answer(url)).text);

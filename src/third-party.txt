@@ -1,4 +1,4 @@
-The look of the web interface comes from three projects. LogBrief contains parts of them.
+The look of the web interface comes from four projects. LogBrief contains parts of them.
 
 == shadcn/ui: styles in src/ui.ts and src/web.tailwind.css ==
 
@@ -93,3 +93,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+== Simple Icons: logos in src/logos.json ==
+
+Released under CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+
+The logos are trademarks of their owners. They only name the service that somebody runs, and do
+not mean that its owner has anything to do with LogBrief.

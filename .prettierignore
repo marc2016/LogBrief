@@ -3,5 +3,6 @@
 openspec/
 package-lock.json
 
-# Written by npm run css
+# Written by npm run css and npm run logos
 src/web.css
+src/logos.json
