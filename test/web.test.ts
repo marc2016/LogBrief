@@ -406,3 +406,35 @@ test('country and provider are next to public addresses, also in older reports',
     assert.ok(!body.includes('Vereinigte Staaten'));
   }
 });
+
+const visits = (...hosts: string[]) => {
+  const one = report();
+  one.sections[0]!.counts = [
+    {
+      title: 'Dienst',
+      entries: hosts.map((host) => ({ fields: [['Dienst', host]], count: 1, isNew: false })),
+      different: hosts.length,
+      otherNew: 0,
+    },
+  ];
+  return one;
+};
+
+test('services have their name and logo, and the logo comes from here', async (context) => {
+  const get = await open(context, {
+    reports: [visits('nextcloud.example.org', 'shop.example.org')],
+  });
+  const { body } = await get('/');
+  assert.match(body, /src="\/logos\/nextcloud\.svg"[^]*nextcloud\.example\.org[^]*>Nextcloud</);
+  assert.equal(body.match(/<img/g)?.length, 1);
+  const logo = await get('/logos/nextcloud.svg');
+  assert.equal(logo.status, 200);
+  assert.match(logo.headers.get('content-type')!, /^image\/svg\+xml/);
+  for (const path of ['/logos/nothing.svg', '/logos/..%2Fweb.svg'])
+    assert.equal((await get(path)).status, 404);
+});
+
+test('a report without services has no pictures', async (context) => {
+  const get = await open(context, { reports: [visits('shop.example.org')] });
+  assert.doesNotMatch((await get('/')).body, /<img|rounded-lg border bg-muted font-semibold/);
+});

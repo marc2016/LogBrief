@@ -2,7 +2,7 @@
 // data directory and go first. Only what differs from the files is kept.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Document, isNode, stringify } from 'yaml';
+import { Document, isNode, parse, stringify } from 'yaml';
 import { writeWhole } from './compare.ts';
 import {
   type Config,
@@ -33,6 +33,8 @@ type Kind =
   | 'list'
   /** A fixed choice or a list of networks. */
   | 'networks'
+  /** Pairs of a domain and its service, each in two fields. */
+  | 'services'
   | 'yaml';
 
 export interface Field {
@@ -123,6 +125,7 @@ export const sections = {
     },
   ],
   known: [{ fields: [{ path: 'known', kind: 'yaml' }], secrets: [] }],
+  services: [{ fields: [{ path: 'services', kind: 'services' }], secrets: [] }],
   privacy: [
     {
       fields: [
@@ -205,10 +208,15 @@ function readKept(file: string): Kept {
 const duration = (seconds: number) =>
   seconds % 3_600 === 0 ? `${seconds / 3_600}h` : `${seconds / 60}m`;
 
+/** Pairs as a text, without comments, so that the same pairs are always the same text. */
+const pairsText = (pairs: object) =>
+  Object.keys(pairs).length > 0 ? stringify(pairs, { lineWidth: 0 }).trim() : '';
+
 /** A setting as the text that its field in the web interface has. */
 function show(field: Field, { data, config }: ReadConfig): string {
   let value = valueAt(data, field.path);
   if (field.kind === 'channel') value = valueAt(config, field.path) !== undefined;
+  if (field.kind === 'services') return pairsText(config.services);
   value ??= valueAt(config, field.path) ?? field.fallback ?? '';
   if (field.kind === 'duration' && typeof value === 'number') return duration(value);
   return (Array.isArray(value) ? value.join('\n') : String(value)).trim();
@@ -232,6 +240,7 @@ function partOf({ document, data }: ReadConfig, path: string): string {
 function valueOf(field: Field, text: string): unknown {
   if (field.kind === 'switch' || field.kind === 'channel') return text === 'true';
   if (text === '') return null;
+  if (field.kind === 'services') return parse(text) as unknown;
   if (field.kind === 'number') return /^\d+$/.test(text) ? Number(text) : text;
   if (field.kind === 'list' || (field.kind === 'networks' && !field.options?.includes(text)))
     return text.split(/[\s,;]+/).filter(Boolean);
@@ -240,6 +249,12 @@ function valueOf(field: Field, text: string): unknown {
 
 /** The text of a field in a sent form; undefined if the form does not have it. */
 export function sentText(field: Field, form: URLSearchParams): string | undefined {
+  if (field.kind === 'services') {
+    const values = form.getAll(`${field.path}.value`);
+    const names = form.getAll(`${field.path}.name`);
+    const pairs = values.map((value, i) => [value.trim(), names[i]?.trim() ?? ''] as const);
+    return pairsText(Object.fromEntries(pairs.filter(([value, name]) => value && name)));
+  }
   const text = form.get(field.path)?.replaceAll('\r\n', '\n').trim();
   if (field.kind === 'switch' || field.kind === 'channel') return String(text !== undefined);
   if (field.kind === 'networks' && text === 'list')

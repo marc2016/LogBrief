@@ -16,7 +16,8 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc",
     "test": "node --test 'test/**/*.test.ts'",
-    "css": "tailwindcss -i src/web.tailwind.css -o src/web.css"
+    "css": "tailwindcss -i src/web.tailwind.css -o src/web.css",
+    "logos": "node scripts/update-logos.ts"
   },
   "dependencies": {
     "mmdb-lib": "^3.0.5",
@@ -29,6 +30,7 @@
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "prettier": "^3.10.3",
+    "simple-icons": "^16.41.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"
   }

@@ -108,6 +108,9 @@ const en = {
     off: 'off',
     nowhere: 'only in the web interface',
     entries: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
+    assigned: (count: number) =>
+      count > 0 ? `${count} set by hand` : 'recognised by their domain',
+    service: 'Service',
     waiting: 'Credentials are missing, so there are no reports yet',
     open: 'Open the settings',
     noPassword: 'The settings need a password',
@@ -129,6 +132,7 @@ const en = {
       schedule: ['Report', 'When it comes, what it covers and how long it is kept.'],
       watch: ['Monitoring', 'Checks between the daily reports.'],
       known: ['Known devices', 'Devices and addresses that are not reported.'],
+      services: ['Services', 'Which service is behind a domain, shown with its name and logo.'],
       privacy: ['Addresses', 'What Claude gets to see of them, and what is shown next to them.'],
       queries: ['Queries', 'What is counted in the logs, as YAML like in config.yaml.'],
       source: ['Loki', 'Where the logs come from.'],
@@ -166,6 +170,11 @@ const en = {
         'Such as 1h, at least twice the interval above. Needs the heartbeat under Loki. Empty: no message',
       ],
       known: ['Known devices', 'As under known in config.yaml'],
+      services: [
+        'Domain, or address with port',
+        'Leave a service empty and LogBrief recognises it by its domain. Any name is possible, ' +
+          'a known one also brings its logo. A - shows no service.',
+      ],
       'privacy.replace': ['Hide from Claude'],
       'privacy.keep': ['Never hide', 'One address or network in each line'],
       'origin.enabled': ['Show country and provider next to public addresses'],
@@ -313,6 +322,8 @@ const de: Texts = {
     off: 'aus',
     nowhere: 'nur in der Web-Oberfläche',
     entries: (count) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
+    assigned: (count) => (count > 0 ? `${count} selbst zugeordnet` : 'an der Domain erkannt'),
+    service: 'Dienst',
     waiting: 'Es fehlen Zugangsdaten, deshalb gibt es noch keine Berichte',
     open: 'Einstellungen öffnen',
     noPassword: 'Die Einstellungen brauchen ein Passwort',
@@ -334,6 +345,7 @@ const de: Texts = {
       schedule: ['Bericht', 'Wann er kommt, was er umfasst und wie lange er bleibt.'],
       watch: ['Überwachung', 'Prüfungen zwischen den täglichen Berichten.'],
       known: ['Bekannte Geräte', 'Geräte und Adressen, die nicht gemeldet werden.'],
+      services: ['Dienste', 'Welcher Dienst hinter einer Domain steckt, mit Name und Logo.'],
       privacy: ['Adressen', 'Was Claude davon zu sehen bekommt und was daneben steht.'],
       queries: ['Abfragen', 'Was in den Logs gezählt wird, als YAML wie in der config.yaml.'],
       source: ['Loki', 'Woher die Logs kommen.'],
@@ -367,6 +379,11 @@ const de: Texts = {
         'Zum Beispiel 1h, mindestens doppelt so lang wie der Abstand oben. Braucht das Lebenszeichen unter Loki. Leer: keine Meldung',
       ],
       known: ['Bekannte Geräte', 'Wie unter known in der config.yaml'],
+      services: [
+        'Domain oder Adresse mit Port',
+        'Bleibt ein Dienst leer, erkennt LogBrief ihn an der Domain. Jeder Name ist möglich, ein ' +
+          'bekannter bringt sein Logo mit. Ein - zeigt keinen Dienst.',
+      ],
       'privacy.replace': ['Vor Claude verbergen'],
       'privacy.keep': ['Nie verbergen', 'Eine Adresse oder ein Netz je Zeile'],
       'origin.enabled': ['Land und Anbieter neben öffentlichen Adressen zeigen'],
