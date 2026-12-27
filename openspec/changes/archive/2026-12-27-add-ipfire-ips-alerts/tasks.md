@@ -1,0 +1,3 @@
+- [x] 1.1 Queries, names of the fields and hints for Claude
+- [x] 1.2 Test with lines in the format of IPFire, also against Loki
+- [x] 1.3 README
