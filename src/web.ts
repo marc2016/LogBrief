@@ -14,7 +14,8 @@ import { clean } from './clean.ts';
 import { queryFields } from './config.ts';
 import { Html, html } from './html.ts';
 import type { Loki, LokiLines, LokiSeries } from './loki.ts';
-import { type FindOrigin, originsIn, originText } from './origins.ts';
+import { type FindOrigin, originText } from './origins.ts';
+import { originsSince } from './own.ts';
 import {
   formatters,
   type Notable,
@@ -140,12 +141,8 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
-  // Looked up when a page is shown, so that older reports and the logs have it as well.
-  const findOrigin: FindOrigin = (address) =>
-    config.origin.enabled ? originsIn(directory)(address) : undefined;
-
   /** Short values such as addresses stay on one line, long ones may break anywhere. */
-  const valueCell = (value: string, after: Html | false = false) => {
+  const valueCell = (findOrigin: FindOrigin, value: string, after: Html | false = false) => {
     const origin = findOrigin(value);
     return ui.tableCell(
       html`${value || '–'}${after}${
@@ -162,7 +159,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     ...new Set(entries.flatMap(({ fields }) => fields.map(([name]) => name))),
   ];
 
-  function countTable(entries: ReportEntry[]): Html {
+  function countTable(findOrigin: FindOrigin, entries: ReportEntry[]): Html {
     const names = namesOf(entries);
     const bars = entries.length > 1;
     const highest = Math.max(...entries.map((entry) => entry.count));
@@ -174,7 +171,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         const isNew = entry.isNew && html` ${ui.badge(t.newMark, 'attention')}`;
         const size = highest > 0 ? Math.max(1, (entry.count / highest) * 100) : 0;
         return html`<tr>
-          ${names.map((name, i) => valueCell(values.get(name) ?? '', i === 0 && isNew))}
+          ${names.map((name, i) => valueCell(findOrigin, values.get(name) ?? '', i === 0 && isNew))}
           ${ui.tableCell(number(entry.count), 'text-right whitespace-nowrap tabular-nums')}
           ${bars && ui.tableCell(ui.bar(size), share)}
         </tr>`;
@@ -182,7 +179,12 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     );
   }
 
-  function notable(heading: string, kind: ui.Kind, list: Notable[]): Html[] {
+  function notable(
+    heading: string,
+    kind: ui.Kind,
+    list: Notable[],
+    findOrigin: FindOrigin,
+  ): Html[] {
     return [...new Set(list.map(({ title }) => title))].map((title) => {
       const entries = list
         .filter((one) => one.title === title)
@@ -191,7 +193,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         >${ui.medal(kind)}<span>${heading}: ${title}</span></span
       >`;
       return ui.card(
-        html`${ui.cardHeader(name)}${ui.cardContent(countTable(entries))}`,
+        html`${ui.cardHeader(name)}${ui.cardContent(countTable(findOrigin, entries))}`,
         kind === 'attention' ? 'border-amber-500/50' : '',
       );
     });
@@ -219,14 +221,14 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     );
   }
 
-  function countView(count: ReportCount, alone: boolean): Html {
+  function countView(count: ReportCount, alone: boolean, findOrigin: FindOrigin): Html {
     if (count.entries.length === 0) return html``;
     const rest = count.different - count.entries.length;
     const [only, ...others] = namesOf(count.entries);
     const named = only === count.title && others.length === 0;
     return html`<div class="min-w-0 ${(alone || others.length > 0) && 'lg:col-span-2'}">
       ${!named && html`<h3 class="mb-1 px-2 text-sm font-medium">${count.title}</h3>`}
-      ${countTable(count.entries)}
+      ${countTable(findOrigin, count.entries)}
       ${
         rest > 0 &&
         html`<p class="mt-2 px-2 text-sm text-muted-foreground">
@@ -278,6 +280,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     configured: boolean,
     created: number,
     earlier: EarlierTotal[],
+    findOrigin: FindOrigin,
   ): Html {
     const { timeline, total } = section;
     const graphs = [
@@ -305,7 +308,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         )}${graphs.length > 0 && ui.cardContent(graphs, 'grid gap-6 lg:grid-cols-2 lg:gap-x-10')}${
           filled.length > 0 &&
           ui.cardContent(
-            filled.map((count) => countView(count, filled.length === 1)),
+            filled.map((count) => countView(count, filled.length === 1, findOrigin)),
             'grid gap-6 lg:grid-cols-2 lg:gap-x-10',
           )
         }`,
@@ -315,6 +318,8 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   function reportView(report: Report, note?: string, action: Html | false = false): Html {
     const { rating } = report;
+    // Looked up when the page is shown, so that older reports have it as well.
+    const findOrigin = originsSince(config, report.window.start);
     const earlier = earlierTotals(directory, report);
     const configured = new Set(config.queries.map(({ name }) => name));
     return html`${ui.card(html`
@@ -337,7 +342,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         'flex flex-wrap items-center justify-between gap-3 border-t pt-5',
       )}
     `)}
-    ${notable(t.isNew, 'attention', report.alerts)}
+    ${notable(t.isNew, 'attention', report.alerts, findOrigin)}
     ${
       report.problems.length > 0 &&
       ui.alert(
@@ -381,7 +386,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         )}`,
       )
     }
-    ${notable(t.firstRun, 'info', report.baseline)}
+    ${notable(t.firstRun, 'info', report.baseline, findOrigin)}
     ${
       report.sections.length > 0 &&
       html`<div class="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3 sm:gap-6">
@@ -405,6 +410,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         configured.has(section.name),
         report.created,
         earlier(section),
+        findOrigin,
       ),
     )}`;
   }
@@ -466,6 +472,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
           html`${ui.cardHeader(w.overTime, w.found(number(all)))}
           ${ui.cardContent(timelineGraph(w.linesPer(timeline.step), timeline, window))}`,
         );
+      const findOrigin = originsSince(config, window.start);
       const heading = lines.length >= lineLimit ? w.newest : w.found;
       result =
         lines.length === 0
@@ -483,7 +490,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
                     (line) =>
                       html`<tr class="max-sm:flex max-sm:flex-wrap max-sm:py-1">
                         ${ui.tableCell(time(line.time), 'whitespace-nowrap tabular-nums')}
-                        ${fields.map((field) => valueCell(clean(line.labels[field] ?? '')))}
+                        ${fields.map((field) => valueCell(findOrigin, clean(line.labels[field] ?? '')))}
                         ${ui.tableCell(
                           clean(line.text, 2_000),
                           'font-mono max-sm:w-full max-sm:pt-0 sm:min-w-72 text-xs leading-5 wrap-anywhere text-muted-foreground',
@@ -559,10 +566,16 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       const alerts = config.watch.alerts
         ? loadAlerts(directory).alerts.filter((one) => one.time > (report?.created ?? 0))
         : [];
+      const newSince = notable(
+        w.newSince,
+        'attention',
+        alerts,
+        originsSince(config, report?.created ?? 0),
+      );
       return page(
         w.current,
         path,
-        html`${settingsPages.waiting()}${warning || ''}${notable(w.newSince, 'attention', alerts)}${
+        html`${settingsPages.waiting()}${warning || ''}${newSince}${
           report
             ? reportView(report, next, starter(busy))
             : ui.card(

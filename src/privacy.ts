@@ -19,11 +19,12 @@ const internal = networkList([
   'ff00::/8',
 ]);
 
-const has = (list: BlockList, address: string) =>
+/** Whether a list of networks has an address. */
+export const isListed = (list: BlockList, address: string) =>
   list.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 
 /** Whether an address belongs to no one on the internet. */
-export const isInternal = (address: string) => has(internal, address);
+export const isInternal = (address: string) => isListed(internal, address);
 
 const placeholder = /\b(INT|EXT)-(\d+)\b/g;
 
@@ -39,10 +40,10 @@ export function createPrivacy(config: Config['privacy']): Privacy {
   const originals = new Map<string, string>();
 
   function isHidden(address: string): boolean {
-    if (has(keep, address)) return false;
-    if (listed) return has(listed, address);
-    if (config.replace === 'public') return !has(internal, address);
-    if (config.replace === 'private') return has(internal, address);
+    if (isListed(keep, address)) return false;
+    if (listed) return isListed(listed, address);
+    if (config.replace === 'public') return !isListed(internal, address);
+    if (config.replace === 'private') return isListed(internal, address);
     return config.replace === 'all';
   }
 
@@ -50,7 +51,7 @@ export function createPrivacy(config: Config['privacy']): Privacy {
     if (!isHidden(address)) return address;
     let name = placeholders.get(address);
     if (!name) {
-      name = `${has(internal, address) ? 'INT' : 'EXT'}-${placeholders.size + 1}`;
+      name = `${isListed(internal, address) ? 'INT' : 'EXT'}-${placeholders.size + 1}`;
       placeholders.set(address, name);
       originals.set(name, address);
     }
