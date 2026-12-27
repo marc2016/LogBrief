@@ -75,6 +75,7 @@ export async function checkBursts(options: {
       for (const entry of entries) {
         quiet[keyOf({ by }, entry.values)] = now;
         bursts.push({
+          query: query.name,
           title: `${query.title ?? query.name}: ${countTitle(config, query, count)}`,
           fields: fieldsOf(config, query, by, entry.values),
           count: entry.count,

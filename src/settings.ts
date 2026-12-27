@@ -2,7 +2,7 @@
 // data directory and go first. Only what differs from the files is kept.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Document, isNode, parse, stringify } from 'yaml';
+import { Document, isNode, isSeq, parse, parseDocument, stringify } from 'yaml';
 import { writeWhole } from './compare.ts';
 import type { Loki } from './loki.ts';
 import {
@@ -404,6 +404,35 @@ export class Settings {
   /** Saves what a form has for a page. Throws a ConfigError and saves nothing if it is wrong. */
   save(section: SectionName, form: URLSearchParams): void {
     this.#keep(this.#with(section, form));
+  }
+
+  /** Adds an entry to the known ones, after those that are there. */
+  addKnown(entry: { label: string; match: Record<string, string>; queries?: string[] }): void {
+    this.#editKnown((document) => {
+      const node = document.createNode(entry);
+      if (isSeq(document.contents) && document.contents.items.length > 0)
+        document.contents.add(node);
+      else document.contents = document.createNode([node]);
+    });
+  }
+
+  /**
+   * Takes out the known entry at a place, if it is still the expected one.
+   * @param expected the entry as in the configuration, as JSON
+   */
+  removeKnown(index: number, expected: string): boolean {
+    if (JSON.stringify(this.config.known[index]) !== expected) return false;
+    this.#editKnown((document) => document.delete(index));
+    return true;
+  }
+
+  #editKnown(edit: (document: Document) => void): void {
+    const document: Document = parseDocument(this.text({ path: 'known', kind: 'yaml' }));
+    edit(document);
+    const { contents } = document;
+    const isEmpty = isSeq(contents) && contents.items.length === 0;
+    const text = isEmpty ? '' : document.toString({ lineWidth: 0 });
+    this.save('known', new URLSearchParams({ known: text }));
   }
 
   /** The configuration as it would be with a form. Throws a ConfigError if it is wrong. */

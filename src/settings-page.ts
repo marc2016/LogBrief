@@ -1,6 +1,14 @@
 // The pages that change the settings: a list of topics, and a form for each of them.
 import { parse } from 'yaml';
-import { type Config, ConfigError, fieldName, type SecretName, secretNames } from './config.ts';
+import {
+  type Config,
+  ConfigError,
+  fieldName,
+  type Known,
+  queryFields,
+  type SecretName,
+  secretNames,
+} from './config.ts';
 import { type Channel, channelsOf, deliver } from './delivery.ts';
 import { type Html, html } from './html.ts';
 import { fetchLogo, hasLogo, type LogoError, logoAddresses } from './logos.ts';
@@ -54,6 +62,7 @@ export interface SettingsPages {
 }
 
 const adoptPath = '/settings/adopt';
+const removePath = '/settings/known/remove';
 const searchPath = '/settings/queries/search';
 /** How many reports are searched for services, and how many of these are listed at most. */
 const [searched, listed] = [5, 60];
@@ -67,7 +76,7 @@ export function createSettingsPages(
 ): SettingsPages {
   const { config } = settings;
   const { language } = config.claude;
-  const t = texts[language].settings;
+  const { settings: t, known: k } = texts[language];
 
   const sectionAt = (path: string): SectionName | undefined =>
     sectionNames.find((name) => path === `/settings/${name}`);
@@ -447,6 +456,49 @@ export function createSettingsPages(
     );
   }
 
+  /** All known entries, each with a button to remove it. */
+  function knownList(): Html | false {
+    const { known } = config;
+    const queryWith = (entry: Known, field: string) =>
+      config.queries.find(
+        (query) =>
+          (entry.queries?.includes(query.name) ?? true) && queryFields(query).includes(field),
+      );
+    const titleOf = (name: string) =>
+      config.queries.find((query) => query.name === name)?.title ?? name;
+    return (
+      known.length > 0 &&
+      html`<ul class="divide-y overflow-hidden rounded-xl border bg-card shadow-sm">
+        ${known.map(
+          (entry, index) =>
+            html`<li class="flex items-center justify-between gap-4 px-4 py-3 sm:px-6">
+              <span class="grid min-w-0 gap-0.5">
+                <span class="font-medium wrap-anywhere">${entry.label}</span>
+                ${Object.entries(entry.match).map(
+                  ([field, values]) =>
+                    html`<span class="text-sm wrap-anywhere text-muted-foreground"
+                      >${fieldName(config, queryWith(entry, field), field)}:
+                      ${values.join(', ')}</span
+                    >`,
+                )}
+                ${
+                  entry.queries &&
+                  html`<span class="text-sm wrap-anywhere text-muted-foreground"
+                    >${k.onlyIn(entry.queries.map(titleOf).join(', '))}</span
+                  >`
+                }
+              </span>
+              <form method="post" action="${removePath}" class="shrink-0">
+                ${hidden}<input type="hidden" name="index" value="${index}" />
+                <input type="hidden" name="entry" value="${JSON.stringify(entry)}" />
+                ${ui.quietButton(html`${k.remove}<span class="sr-only">: ${entry.label}</span>`)}
+              </form>
+            </li>`,
+        )}
+      </ul>`
+    );
+  }
+
   /** Sends a test message with what is saved, once, because somebody is waiting for it. */
   async function test({ channel = '', secrets }: Group): Promise<Page> {
     const missing = secrets.filter((name) =>
@@ -526,6 +578,7 @@ export function createSettingsPages(
             ${elsewhere?.map((problem) => html`<p class="wrap-anywhere">${problem}</p>`)}`,
         )
       }
+      ${section === 'known' && knownList()}
       <form method="post" action="/settings/${section}" class="grid gap-4 sm:gap-6">
         ${hidden}
         ${
@@ -688,6 +741,7 @@ docker compose up -d --force-recreate logbrief</pre>`,
     waiting,
     takes: (path) =>
       path === adoptPath ||
+      path === removePath ||
       path === searchPath ||
       sectionAt(path) !== undefined ||
       resetAt(path) !== undefined ||
@@ -700,6 +754,16 @@ docker compose up -d --force-recreate logbrief</pre>`,
       return section ? sectionPage(section, saved) : overview(saved);
     },
     async take(path, form) {
+      if (path === removePath) {
+        let problems = [k.changed];
+        try {
+          if (settings.removeKnown(Number(form.get('index')), form.get('entry') ?? ''))
+            return { location: '/settings/known?saved' };
+        } catch (error) {
+          problems = error instanceof ConfigError ? error.problems : [(error as Error).message];
+        }
+        return sectionPage('known', false, { problems });
+      }
       const tested = testAt(path);
       const section = tested
         ? 'delivery'

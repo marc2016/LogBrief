@@ -486,3 +486,138 @@ test('a logo is loaded when it is saved, and a wrong address is refused', async 
   site.closeAllConnections();
   assert.equal((await save('Fernseher', `${at}/logo.svg`)).status, 303);
 });
+
+test('known entries can be added to those of the file and removed again', () => {
+  const { path } = files(
+    'known:\n  # In the cellar\n  - { label: NAS, match: { src: 192.168.1.5 } }\n',
+  );
+  const settings = new Settings(path, defaults);
+  const field = { path: 'known', kind: 'yaml' } as const;
+  settings.addKnown({ label: 'a: "b" # c', match: { src: '22' }, queries: ['blocked'] });
+  assert.match(settings.text(field), /# In the cellar/);
+  const { known } = new Settings(path, defaults).config;
+  assert.equal(known[0]!.label, 'NAS');
+  assert.deepEqual(known[1], { label: 'a: "b" # c', match: { src: ['22'] }, queries: ['blocked'] });
+
+  assert.equal(settings.removeKnown(0, JSON.stringify(known[1])), false);
+  assert.equal(settings.removeKnown(7, JSON.stringify(known[1])), false);
+  assert.equal(settings.removeKnown(1, JSON.stringify(known[1])), true);
+  assert.deepEqual(settings.changed, []);
+  assert.equal(settings.removeKnown(0, JSON.stringify(known[0])), true);
+  assert.deepEqual(settings.config.known, []);
+  settings.addKnown({ label: 'x', match: { src: 'y' } });
+  assert.equal(settings.config.known.length, 1);
+});
+
+const twoFields = `
+  - name: opened
+    logql: '{job="fw"}'
+    parse: { logfmt: [src, dpt] }
+    count: [{ by: [src, dpt], new: alert }]
+`;
+
+/** A report with a row of an address and a port, which is new as well. */
+function saveRow(settings: Settings, address: string): void {
+  const window = { start: 0, end: 86_400 };
+  const fields: [string, string][] = [
+    ['src', address],
+    ['dpt', '22'],
+  ];
+  const entry = { fields, count: 1, isNew: true };
+  saveReport(settings.config.storage.directory, {
+    version: 1,
+    created: 86_400,
+    language: 'de',
+    timezone: 'UTC',
+    window,
+    status: 'attention',
+    headline: '',
+    alerts: [{ ...entry, title: 'Neu', query: 'opened' }],
+    baseline: [],
+    problems: [],
+    sections: [
+      {
+        name: 'opened',
+        title: 'Offen',
+        window,
+        total: 1,
+        known: 0,
+        counts: [{ title: 'Quelle', entries: [entry], different: 1, otherNew: 0 }],
+      },
+    ],
+  });
+}
+
+const linksOf = (body: string) =>
+  [...body.matchAll(/href="(\/known\?[^"]*)"/g)].map(([, link]) => link!.replaceAll('&amp;', '&'));
+
+test('a row of a report is marked as known, and can be removed again', async (context) => {
+  const { settings, get, post } = await open(context, defaults, '');
+  const queries = settings.text({ path: 'queries', kind: 'yaml' });
+  settings.save('queries', form({ queries: `${queries}${twoFields.replaceAll('\n  ', '\n')}` }));
+  saveRow(settings, '192.168.1.5');
+
+  const links = linksOf((await get('/')).body);
+  assert.equal(links.length, 2);
+  const page = (await get(links[1]!)).body;
+  assert.equal(page.match(/ checked/g)?.length, 2);
+  assert.match(page, /name="from" value="\/#numbers-0"/);
+
+  const sent: [string, string][] = [
+    ['query', 'opened'],
+    ['from', '/#numbers-0'],
+    ['match.src', '192.168.1.5'],
+    ['match.dpt', '22'],
+    ['scope', 'all'],
+  ];
+  const nothing = await post('/known', sent);
+  assert.equal(nothing.status, 422);
+  assert.match(nothing.body, /Wähle mindestens einen Wert aus/);
+  assert.doesNotMatch(nothing.body, / checked/);
+  assert.deepEqual(settings.config.known, []);
+
+  const { status, location } = await post('/known', [...sent, ['pick', 'src']]);
+  assert.deepEqual([status, location], [303, '/#numbers-0']);
+  assert.deepEqual(settings.config.known, [
+    { label: '192.168.1.5', match: { src: ['192.168.1.5'] } },
+  ]);
+  const after = (await get('/')).body;
+  assert.deepEqual(linksOf(after), []);
+  assert.equal(after.match(/>bekannt</g)?.length, 2);
+
+  const list = (await get('/settings/known')).body;
+  assert.match(list, /src: 192\.168\.1\.5/);
+  const entry = JSON.stringify(settings.config.known[0]);
+  const old = await post('/settings/known/remove', { index: '1', entry });
+  assert.equal(old.status, 422);
+  assert.match(old.body, /Die Liste hat sich inzwischen geändert/);
+  const removed = await post('/settings/known/remove', { index: '0', entry });
+  assert.deepEqual([removed.status, removed.location], [303, '/settings/known?saved']);
+  assert.deepEqual(settings.config.known, []);
+});
+
+test('the form for known values takes no networks, foreign ways back or foreign fields', async (context) => {
+  const { settings, get, post } = await open(context);
+  assert.equal((await get('/known?query=blocked&match.src=0.0.0.0/0')).status, 404);
+  assert.equal((await get('/known?query=blocked&match.other=x')).status, 404);
+  assert.equal((await get('/known?query=nope&match.src=x')).status, 404);
+  for (const from of ['//example.org', 'https://example.org', '/run', '/reports/../x']) {
+    const { body } = await get(`/known?query=blocked&match.src=x&from=${encodeURIComponent(from)}`);
+    assert.match(body, /name="from" value="\/settings\/known"/, from);
+  }
+  const { body } = await get('/known?query=blocked&match.src=%22%3E%3Cscript%3E');
+  assert.ok(!body.includes('<script>'));
+
+  const network = { query: 'blocked', pick: 'src', 'match.src': '0.0.0.0/0' };
+  assert.equal((await post('/known', network)).status, 422);
+  const good = { ...network, 'match.src': '192.0.2.1' };
+  assert.equal((await post('/known', { ...good, token: 'guessed' })).status, 403);
+  assert.equal((await post('/known', good, { authorization: '' })).status, 401);
+  assert.deepEqual(settings.config.known, []);
+  assert.equal((await post('/known', { ...good, scope: 'this', label: 'Kamera' })).status, 303);
+  assert.deepEqual(settings.config.known[0], {
+    label: 'Kamera',
+    match: { src: ['192.0.2.1'] },
+    queries: ['blocked'],
+  });
+});

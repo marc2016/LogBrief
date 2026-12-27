@@ -31,6 +31,8 @@ const shapes = {
   minus: '<path d="M5 12h14" />',
   globe:
     '<circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" />',
+  'bell-off':
+    '<path d="M10.268 21a2 2 0 0 0 3.464 0" /> <path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" /> <path d="m2 2 20 20" /> <path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" />',
   search: '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />',
 };
 
@@ -215,6 +217,16 @@ export const linkButton = (href: string, content: Html | string) =>
     href="${href}"
     class="h-8 border bg-background px-3 shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 ${buttonLook}"
     >${content}</a
+  >`;
+
+/** Only an icon, for tables; the name is for the mouse and for screen readers. */
+export const iconLink = (href: string, name: keyof typeof shapes, title: string) =>
+  html`<a
+    href="${href}"
+    title="${title}"
+    aria-label="${title}"
+    class="-my-2 size-9 text-muted-foreground hover:bg-accent hover:text-accent-foreground ${buttonLook}"
+    >${icon(name)}</a
   >`;
 
 export const navLink = (href: string, name: Html | string, current: boolean) =>

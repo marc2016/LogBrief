@@ -277,6 +277,16 @@ All other logos are part of LogBrief, so nobody else learns which services you r
 [Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners, shown only to
 name the service. LogBrief is not connected to any of them.
 
+### Known devices
+
+With a password, the crossed-out bell next to a value in a report or in the logs marks it as known.
+You choose which of the values have to match, such as only the address or the address with its port,
+and for which queries. From the next report on, such lines are left out, as with `known` in
+`config.yaml`, and there are no instant messages about them either.
+
+The settings list everything known under "Known devices", where each entry can be removed again.
+After the first change there, that list goes before the one in `config.yaml`, like all settings.
+
 ### Settings
 
 With a password, the gear leads to the settings: delivery, Claude, time, monitoring, known
