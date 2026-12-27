@@ -1,0 +1,5 @@
+- [x] 1.1 Read connections by hour, tested with a real Loki
+- [x] 1.2 `connections` in the configuration, with defaults for the examples
+- [x] 2.1 The page and its data, under an own content policy, with tests
+- [x] 2.2 Globe, flow and net, looked at on a desktop and in the size of a phone
+- [x] 2.3 README

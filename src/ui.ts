@@ -26,6 +26,10 @@ const shapes = {
   'arrow-left': '<path d="m12 19-7-7 7-7" /> <path d="M19 12H5" />',
   settings:
     '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" />',
+  pause:
+    '<rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" />',
+  plus: '<path d="M5 12h14" /> <path d="M12 5v14" />',
+  minus: '<path d="M5 12h14" />',
   search: '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />',
 };
 
@@ -163,7 +167,7 @@ export const linkButton = (href: string, content: Html | string) =>
 export const navLink = (href: string, name: Html | string, current: boolean) =>
   html`<a
     href="${href}"
-    class="h-9 px-3 text-muted-foreground hover:text-foreground aria-[current]:bg-accent aria-[current]:text-accent-foreground ${buttonLook}"
+    class="h-9 px-2 text-muted-foreground hover:text-foreground aria-[current]:bg-accent aria-[current]:text-accent-foreground sm:px-3 ${buttonLook}"
     ${current && html` aria-current="page"`}
     >${name}</a
   >`;

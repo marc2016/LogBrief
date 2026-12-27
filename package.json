@@ -16,7 +16,8 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc",
     "test": "node --test 'test/**/*.test.ts'",
-    "css": "tailwindcss -i src/web.tailwind.css -o src/web.css"
+    "css": "tailwindcss -i src/web.tailwind.css -o src/web.css",
+    "map": "node scripts/update-map.ts"
   },
   "dependencies": {
     "mmdb-lib": "^3.0.5",
@@ -28,6 +29,7 @@
     "@tailwindcss/cli": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
+    "d3": "^7.9.2",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"

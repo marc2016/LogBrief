@@ -164,6 +164,26 @@ At first it can be reached only from the machine itself. For the home network, s
 `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
 the internet.
 
+### Map
+
+The map shows who connected from where to which service in the last 24 hours, in three views: a
+globe, a flow through the firewall and a net of single addresses. Play the day, pick an hour, or
+tap a country, a service or an address to see only its connections. The table below has the same
+numbers.
+
+The queries of the examples for [Nginx Proxy Manager](examples/nginx-proxy-manager) and
+[IPFire](examples/ipfire) work by themselves. For others, say what their fields mean:
+
+```yaml
+queries:
+  - name: web
+    # ...
+    connections: { from: client, to: host, kind: reached } # reached, refused or blocked
+```
+
+`to` is not needed with `blocked`, and `connections: false` leaves a query out. Places are only as
+exact as the country, and your home is drawn in the country of `schedule.timezone`.
+
 ### Settings
 
 With a password, the gear leads to the settings: delivery, Claude, time, monitoring, known
@@ -200,6 +220,9 @@ files and applies at once.
   Pushover, too, gets the report as readable text.
 - The container runs without root, with a read-only file system. Loki is only read.
 
+- **Only the map has scripts**, all other pages forbid them. The map runs only files of LogBrief,
+  which may not reach other servers and never treat texts from logs as HTML.
+
 ## Development
 
 Node.js runs the TypeScript directly; there is no build step.
@@ -210,6 +233,8 @@ npm run check                                       # formatting, types and test
 LOKI_TEST_URL=http://localhost:3100 npm test        # also against a real Loki
 docker build -t logbrief . && scripts/smoke-test.sh logbrief
 ```
+
+`npm run css` and `npm run map` write the style sheet and the parts of the map that come from others.
 
 With `docker build -t ghcr.io/marc2016/logbrief .`, Docker Compose uses your own image. CI
 publishes the image after every push to `main`.

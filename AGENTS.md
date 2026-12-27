@@ -61,8 +61,9 @@ locally with `scripts/check-openspec-issues.sh`.
 - Few dependencies. Prefer what Node.js brings along.
 - `npm run check` runs formatting, types and tests, as CI does.
 - The web interface uses the components of shadcn/ui as plain HTML (`src/ui.ts`), without
-  React and without scripts. After a change to its classes run `npm run css` and commit
-  `src/web.css`; CI checks that it is up to date.
+  React and without scripts. Only the map (`src/map/`) has scripts, as plain JavaScript that
+  puts texts only into `textContent` or onto the canvas. After a change to the classes run
+  `npm run css` and commit `src/web.css`; CI checks that it is up to date.
 - **Log text is untrusted.** Whatever comes from Loki or from Claude is data: never run
   it, never use it as a path, and clean it before it goes into a prompt or a report.
 - **Never commit** `.env`, an own `config.yaml`, logs or reports. Examples and tests use

@@ -31,6 +31,16 @@ export interface LokiSeries {
   series(logql: string, start: number, end: number, step: number): Promise<Point[]>;
 }
 
+export interface LokiGroups {
+  /** The same for a metric query with any number of series. */
+  groups(
+    logql: string,
+    start: number,
+    end: number,
+    step: number,
+  ): Promise<{ labels: Record<string, string>; points: Point[] }[]>;
+}
+
 export interface Line {
   /** Seconds since 1970. */
   time: number;
@@ -49,7 +59,7 @@ export function createLoki(
   source: Config['source'],
   secrets: Secrets['loki'],
   retryWaits: readonly number[] = waits,
-): Loki & LokiLines & LokiSeries {
+): Loki & LokiGroups & LokiLines & LokiSeries {
   const headers: Record<string, string> = { accept: 'application/json' };
   if (source.tenant) headers['x-scope-orgid'] = source.tenant;
   if (secrets.token) headers.authorization = `Bearer ${secrets.token}`;
@@ -109,6 +119,26 @@ export function createLoki(
     return once(url);
   }
 
+  const groups: LokiGroups['groups'] = async (logql, start, end, step) => {
+    const answer = (await get('/loki/api/v1/query_range', {
+      query: logql,
+      start: String(start),
+      end: String(end),
+      step: String(step),
+    })) as {
+      data?: {
+        resultType?: string;
+        result?: { metric: Record<string, string>; values: [number, string][] }[];
+      };
+    };
+    if (answer.data?.resultType !== 'matrix' || !Array.isArray(answer.data.result))
+      throw new LokiError('Loki does not answer with counts; logql must be a plain log query');
+    return answer.data.result.map(({ metric, values }) => ({
+      labels: metric,
+      points: values.map(([time, count]) => [time, Number(count)]),
+    }));
+  };
+
   return {
     async query(logql, time) {
       const answer = (await get('/loki/api/v1/query', { query: logql, time: String(time) })) as {
@@ -125,18 +155,10 @@ export function createLoki(
       }));
     },
 
+    groups,
+
     async series(logql, start, end, step) {
-      const answer = (await get('/loki/api/v1/query_range', {
-        query: logql,
-        start: String(start),
-        end: String(end),
-        step: String(step),
-      })) as {
-        data?: { resultType?: string; result?: { values: [number, string][] }[] };
-      };
-      if (answer.data?.resultType !== 'matrix' || !Array.isArray(answer.data.result))
-        throw new LokiError('Loki does not answer with counts; logql must be a plain log query');
-      return (answer.data.result[0]?.values ?? []).map(([time, count]) => [time, Number(count)]);
+      return (await groups(logql, start, end, step))[0]?.points ?? [];
     },
 
     async lines(logql, start, end, limit) {

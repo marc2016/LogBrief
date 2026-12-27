@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AlertState } from '../src/alerts.ts';
-import type { LokiLines, LokiSeries } from '../src/loki.ts';
+import type { LokiGroups, LokiLines, LokiSeries } from '../src/loki.ts';
 import type { Report } from '../src/report.ts';
 import { Runs } from '../src/serve.ts';
 import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
@@ -59,6 +59,7 @@ async function open(
     reports?: Report[];
     lines?: LokiLines['lines'];
     series?: LokiSeries['series'];
+    groups?: LokiGroups['groups'];
     outage?: number;
     runs?: Runs;
     alerts?: AlertState['alerts'];
@@ -93,6 +94,7 @@ web: {}
       query: async () => [],
       lines: options.lines ?? (async () => []),
       series: options.series ?? noSeries.series,
+      groups: options.groups ?? noSeries.groups,
     },
     ...(options.runs && { runs: options.runs }),
     now: () => created + 3_600,
@@ -405,4 +407,43 @@ test('country and provider are next to public addresses, also in older reports',
     assert.ok(body.includes('Niederlande, Example &lt;b&gt;Hosting&lt;/b&gt; B.V.'), path);
     assert.ok(!body.includes('Vereinigte Staaten'));
   }
+});
+
+test('only the map has scripts, and only those of LogBrief', async (context) => {
+  const get = await open(context, {
+    reports: [report()],
+    lists: true,
+    groups: async () => [{ labels: { src: '203.0.113.7' }, points: [[created + 3_600, 4]] }],
+  });
+  const map = await get('/map');
+  assert.equal(map.status, 200);
+  const policy = map.headers.get('content-security-policy')!;
+  assert.match(policy, /script-src 'self'; connect-src 'self'; require-trusted-types-for 'script'/);
+  assert.match(policy, /default-src 'none'/);
+  assert.doesNotMatch(policy, /unsafe/);
+  // Nothing within the page would run, neither scripts nor styles.
+  assert.doesNotMatch(map.body, /<script(?! src="\/map\/)|<style| style=| on\w+=/);
+  for (const [, address] of map.body.matchAll(/<script src="([^"]+)"/g)) {
+    const { status, headers } = await get(address!);
+    assert.equal(status, 200);
+    assert.equal(headers.get('content-type'), 'text/javascript; charset=utf-8');
+  }
+  for (const path of ['/', '/reports', '/logs', '/settings', '/map.json', '/map/nothing.js'])
+    assert.doesNotMatch((await get(path)).headers.get('content-security-policy')!, /script-src/);
+
+  const { headers, body } = await get('/map.json');
+  assert.equal(headers.get('content-type'), 'application/json; charset=utf-8');
+  const data = JSON.parse(body);
+  assert.equal(data.home, 'DE');
+  assert.deepEqual(data.countries, { NL: 'Niederlande' });
+  assert.equal(data.times.length, 25);
+  assert.equal(data.connections[0].from, '203.0.113.7');
+  assert.equal(data.connections[0].kind, 'blocked');
+  assert.equal((await get('/map/nothing.js')).status, 404);
+});
+
+test('the map needs the password as well', async (context) => {
+  const get = await open(context, { password: 'open sesame' });
+  for (const path of ['/map', '/map.json', '/map/page.js'])
+    assert.equal((await get(path)).status, 401);
 });
