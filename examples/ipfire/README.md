@@ -32,7 +32,11 @@ with step 4. By hand:
    machine and UDP.
 5. In IPFire, switch on logging for every firewall rule that lets something in from the
    outside. **A rule without logging is invisible for LogBrief.**
-6. After a few minutes, see whether it works, without sending anything:
+6. Optional: switch on the intrusion prevention system under _Firewall → Intrusion Prevention_.
+   Since Core Update 198, IPFire sends its alerts along with the other logs, so there is
+   nothing else to set. LogBrief reports what was detected, and tells you at once when one of
+   your own devices stands out.
+7. After a few minutes, see whether it works, without sending anything:
 
    ```bash
    docker compose run --rm logbrief run --dry-run
@@ -48,6 +52,10 @@ the top.
   which on the internet rarely takes long.
 - IPFire logs a forwarded connection twice, as `DNAT` and as `FORWARDFW`. Only `FORWARDFW` is
   counted. Blocked is what has `DROP`, `REJECT` or `BLKLST`.
+- **An alert of the intrusion prevention system is not yet an attack that worked.** With
+  _Monitor traffic only_, everything passes; a line has the action `Drop` only if the packet
+  was dropped. Own devices are recognised by their private addresses, so with IPv6 a device
+  with a public address counts as one from the outside.
 - IPFire sends its lines without date and host name. That is why Alloy takes them with the
   `raw` format, which needs `--stability.level=experimental`.
 - Loki allows 500 different values per query by default, far too few for addresses.

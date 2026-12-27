@@ -76,11 +76,47 @@ queries:
       - by: [dst]
         new: ignore
 
+  # Alerts of the intrusion prevention system (Firewall → Intrusion Prevention), which IPFire
+  # sends since Core Update 198. The same line says whether it only detected or also dropped.
+  - name: ips
+    title: Angriffserkennung
+    logql: '{job="ipfire"} |= "suricata-reporter[" |= "[Classification: " !~ `\} (10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:|fe80:)\S* -> `'
+    parse:
+      regex:
+        - 'suricata-reporter\[\d+\]: (?:\[(?P<action>Drop)\] )?\[\*\*\] \[[\d:]+\] (?P<signature>.+) \[\*\*\] \[Classification: .*\] \[Priority: (?P<priority>\d+)\] \{'
+        - '\} (?P<src>\S+):\S+ -> (?P<dst>\S+):\S+$'
+    count:
+      - by: [priority, signature, action]
+        title: Erkannter Angriff
+        top: 20
+      - by: [dst]
+      - by: [src]
+        new: ignore # other scanners every day
+
+  # The same for own devices. They rarely stand out, and if they do, one may be infected.
+  - name: ips-inside
+    title: Auffällige eigene Geräte
+    logql: '{job="ipfire"} |= "suricata-reporter[" |= "[Classification: " |~ `\} (10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:|fe80:)\S* -> `'
+    parse:
+      regex:
+        - 'suricata-reporter\[\d+\]: (?:\[(?P<action>Drop)\] )?\[\*\*\] \[[\d:]+\] (?P<signature>.+) \[\*\*\] \[Classification: .*\] \[Priority: (?P<priority>\d+)\] \{'
+        - '\} (?P<src>\S+):\S+ -> (?P<dst>\S+):\S+$'
+    count:
+      - by: [src, signature]
+        title: Auffälliges Gerät
+        top: 20
+        new: alert
+      - by: [dst]
+        new: ignore
+
 field_names:
   src: Quelle
   dst: Ziel
   proto: Protokoll
   dpt: Port
+  signature: Regel
+  priority: Stufe
+  action: Aktion
 
 schedule:
   time: '07:00'
@@ -113,6 +149,8 @@ claude:
   hints: |
     Die Logs stammen von einer IPFire-Firewall in einem Heimnetz.
     Rot ist das Internet, Grün das Heimnetz, Blau das WLAN, Orange die DMZ.
+    Bei der Angriffserkennung ist Stufe 1 die schwerste. Nur mit Aktion Drop wurde das
+    Paket verworfen, sonst wurde es nur erkannt und durchgelassen.
 
 # All optional. Without one, the reports are only in the web interface.
 delivery:

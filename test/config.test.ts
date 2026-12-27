@@ -47,6 +47,43 @@ test('the example configurations are valid', () => {
   }
 });
 
+test('the IPFire example reads the alerts of the intrusion prevention system', () => {
+  const { queries } = parseConfig(readFileSync('examples/ipfire/config.example.yaml', 'utf8'));
+  const read = (name: string, line: string) => {
+    const { parse } = queries.find((query) => query.name === name)!;
+    assert.ok(parse && 'regex' in parse);
+    return Object.assign(
+      {},
+      ...parse.regex.map((regex) => ({ ...line.match(regex.replaceAll('?P<', '?<'))?.groups })),
+    );
+  };
+  const rule = '[**] [1:2024364:5] ET SCAN Possible Nmap [Agent] [**]';
+  const rest = '[Classification: Web Application Attack] [Priority: 1] {TCP}';
+  assert.deepEqual(
+    read(
+      'ips',
+      `suricata-reporter[812]: [Drop] ${rule} ${rest} 203.0.113.7:4711 -> 192.168.1.20:443`,
+    ),
+    {
+      action: 'Drop',
+      signature: 'ET SCAN Possible Nmap [Agent]',
+      priority: '1',
+      src: '203.0.113.7',
+      dst: '192.168.1.20',
+    },
+  );
+  assert.deepEqual(
+    read('ips-inside', `suricata-reporter[812]: ${rule} ${rest} fd00::5:4711 -> 2001:db8::1:443`),
+    {
+      action: undefined,
+      signature: 'ET SCAN Possible Nmap [Agent]',
+      priority: '1',
+      src: 'fd00::5',
+      dst: '2001:db8::1',
+    },
+  );
+});
+
 test('every mistake is named with its line', () => {
   const found = problems(() =>
     parseConfig(`${minimal}      - by: [port]
