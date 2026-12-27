@@ -11,7 +11,15 @@ import { Runs } from '../src/serve.ts';
 import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { Settings } from '../src/settings.ts';
 import { createHandler } from '../src/web.ts';
-import { noSeries, temporary, placeBlocklist, placeLists } from './helpers.ts';
+import { Questions } from '../src/questions.ts';
+import {
+  answered,
+  fakeClaude,
+  noSeries,
+  placeBlocklist,
+  placeLists,
+  temporary,
+} from './helpers.ts';
 
 const nbsp = '\u00a0';
 const evil = '<script>alert(1)</script>';
@@ -62,6 +70,9 @@ async function open(
     groups?: LokiGroups['groups'];
     outage?: number;
     runs?: Runs;
+    questions?: Questions;
+    claudeCommand?: string;
+    limit?: number;
     alerts?: AlertState['alerts'];
     lists?: boolean;
     blocklist?: string[];
@@ -80,7 +91,7 @@ queries:
   - { name: blocked, title: Geblockt, logql: '{job="fw"}', parse: { regex: 'SRC=(?P<src>\\S+)' } }
 field_names: { src: Quelle }
 schedule: { timezone: Europe/Berlin }
-claude: { language: de }
+claude: { language: de, questions_per_day: ${options.limit ?? 20} }
 storage: { directory: ${directory} }
 web: {}
 `,
@@ -106,6 +117,8 @@ web: {}
       groups: options.groups ?? noSeries.groups,
     },
     ...(options.runs && { runs: options.runs }),
+    ...(options.questions && { questions: options.questions }),
+    ...(options.claudeCommand && { claudeCommand: options.claudeCommand }),
     now: () => created + 3_600,
   });
   const server = createServer(handler).listen(0, '127.0.0.1');
@@ -546,6 +559,86 @@ test('the own address is marked, as far as it was the own one at the time', asyn
     assert.equal(body.match(/eigene Adresse/g)?.length, 1, path);
     assert.ok(!body.includes('Niederlande'), path);
   }
+});
+
+const asking = (token: string, more: Record<string, string> = {}): RequestInit => ({
+  ...post(token),
+  body: new URLSearchParams({ token, report: '2026-01-02_0700', question: 'Was war?', ...more }),
+});
+
+const finished = async (questions: Questions) => {
+  while (questions.open) await new Promise((resolve) => setTimeout(resolve, 20));
+};
+
+test('a question is answered below the report, and the page reloads until then', async (context) => {
+  const questions = new Questions();
+  const claude = fakeClaude(answered({ paragraphs: ['Um drei war viel los.', evil] }));
+  const get = await open(context, {
+    reports: [report()],
+    questions,
+    claudeCommand: claude.command,
+  });
+  const { body } = await get('/');
+  assert.match(body, /Claude fragen/);
+  assert.doesNotMatch(body, /http-equiv="refresh"/);
+
+  const { status, headers } = await get(
+    '/ask',
+    asking(tokenOf(body), { question: `Was? ${evil}` }),
+  );
+  assert.deepEqual([status, headers.get('location')], [303, '/reports/2026-01-02_0700#questions']);
+  for (const path of ['/', '/reports/2026-01-02_0700']) {
+    const waiting = (await get(path)).body;
+    assert.match(waiting, /http-equiv="refresh"/);
+    assert.match(waiting, /Claude antwortet gerade/);
+    assert.doesNotMatch(waiting, /action="\/ask"/);
+  }
+  await finished(questions);
+  const done = (await get('/reports/2026-01-02_0700')).body;
+  assert.match(done, /Um drei war viel los\./);
+  assert.match(done, /action="\/ask"/);
+  assert.doesNotMatch(done, /http-equiv="refresh"/);
+  assert.ok(!done.includes(evil));
+});
+
+test('questions need the token, a report and the password', async (context) => {
+  const questions = new Questions();
+  const claude = fakeClaude(answered({ paragraphs: ['x'] }));
+  const get = await open(context, {
+    reports: [report()],
+    questions,
+    claudeCommand: claude.command,
+    password: 'secret',
+  });
+  const headers = { authorization: `Basic ${Buffer.from(':secret').toString('base64')}` };
+  const token = tokenOf((await get('/', { headers })).body);
+  assert.equal((await get('/ask', asking(token))).status, 401);
+  assert.equal((await get('/ask', { ...asking('guessed'), headers })).status, 403);
+  const wrong: Record<string, string>[] = [
+    { report: '../../etc/passwd' },
+    { report: '' },
+    { question: ' ' },
+  ];
+  for (const more of wrong) await get('/ask', { ...asking(token, more), headers });
+  assert.equal(questions.open, undefined);
+  assert.equal(claude.calls().length, 0);
+});
+
+test('there are only so many questions a day, and none without permission', async (context) => {
+  const questions = new Questions();
+  const claude = fakeClaude(answered({ paragraphs: ['x'] }));
+  const options = { reports: [report()], questions, claudeCommand: claude.command };
+  const get = await open(context, { ...options, limit: 1 });
+  const token = tokenOf((await get('/')).body);
+  await get('/ask', asking(token));
+  await finished(questions);
+  assert.match((await get('/')).body, /Die Grenze von 1 Fragen/);
+  await get('/ask', asking(token));
+  await finished(questions);
+  assert.equal(claude.calls().length, 1);
+
+  const off = await open(context, { ...options, limit: 0 });
+  assert.doesNotMatch((await off('/')).body, /Claude fragen/);
 });
 
 test('an address leads to a page with everything about it', async (context) => {

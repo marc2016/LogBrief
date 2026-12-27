@@ -138,7 +138,7 @@ report at once.
 | `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
 | `blocklist`   | Marking addresses that are known for attacks (`enabled`)                              |
 | `own`         | Finding and marking your own public address (`detect`), further ones (`addresses`)    |
-| `claude`      | Model, language of the report (`de`, `en`) and hints about your network               |
+| `claude`      | Model, language of the report (`de`, `en`), hints about your network, question limit  |
 | `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                       |
 | `web`         | The web interface                                                                     |
 | `storage`     | Where reports are kept and for how long                                               |
@@ -252,6 +252,22 @@ At first it can be reached only from the machine itself. For the home network, s
 `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
 the internet.
 
+### Questions to Claude
+
+Below what has to be done, every report has a field to ask Claude about it, such as "What was that
+at three o'clock last night?". The answer appears there and is kept with the report, and a further
+question can refer to it.
+
+For that, Claude gets the summary of the report and the same counts once more by the hour, which
+LogBrief reads from Loki at that moment. With periods of more than two days the sections are longer.
+Claude still gets no log lines, so it can say who came when and how often, but not what exactly a
+line said. If Loki no longer has the time of an older report, the summary has to do.
+
+Each question uses some of your Claude subscription or API credit. LogBrief takes 20 within 24
+hours; `claude.questions_per_day` changes that, and 0 turns questions off. Without a password,
+everybody who can open the page can also ask. Queries and values that Claude does not get for the
+report (`claude: false`, `without_claude`, `private`) are kept from it here as well.
+
 ### Addresses
 
 Tap an IP address in a report, in the logs or on the map to see everything about it on one page:
@@ -346,8 +362,8 @@ files and applies at once.
 
 - **Log lines are untrusted.** Anybody who can reach a logged service can write text into
   your logs. LogBrief cleans it, disables links and never lets it decide what is reported.
-- **Claude gets only the summary**: counts and the values counted by, no log lines. Claude Code
-  runs without tools, files and settings and without your other secrets. It has to reach the
+- **Claude gets only counts** and the values counted by, no log lines. For questions these are
+  also counts by the hour. Claude Code runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
   cannot open connections. If you want to enforce it, allow the container only Loki, your
   delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, for your

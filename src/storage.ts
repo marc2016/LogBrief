@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AlertState } from './alerts.ts';
 import { writeWhole } from './compare.ts';
 import { reportName } from './delivery.ts';
+import type { Question } from './questions.ts';
 import type { Outage, Report, ReportSection } from './report.ts';
 
 const reportFile = /^(\d{4}-\d{2}-\d{2}_\d{4})\.json$/;
@@ -83,7 +84,31 @@ export function readReport(directory: string, name: string): Report | undefined 
 export function removeOldReports(directory: string, now: number, keepDays: number): void {
   const oldest = new Date((now - keepDays * 86_400) * 1_000).toISOString().slice(0, 10);
   for (const name of listReports(directory))
-    if (name.slice(0, 10) < oldest) rmSync(join(directory, 'reports', `${name}.json`));
+    if (name.slice(0, 10) < oldest) {
+      rmSync(join(directory, 'reports', `${name}.json`));
+      rmSync(questionsPath(directory, name), { force: true });
+    }
+}
+
+const questionsPath = (directory: string, name: string) =>
+  join(directory, 'questions', `${name}.json`);
+
+/** The questions about a report with their answers, the oldest first. */
+export function loadQuestions(directory: string, name: string): Question[] {
+  if (!reportFile.test(`${name}.json`)) return [];
+  try {
+    const file = JSON.parse(readFileSync(questionsPath(directory, name), 'utf8')) as {
+      version?: number;
+      questions: Question[];
+    };
+    return file.version === 1 ? file.questions : [];
+  } catch {
+    return []; // Nobody has asked yet, or the file is broken.
+  }
+}
+
+export function saveQuestions(directory: string, name: string, questions: Question[]): void {
+  writeWhole(questionsPath(directory, name), JSON.stringify({ version: 1, questions }));
 }
 
 export interface EarlierTotal {

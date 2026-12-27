@@ -10,6 +10,7 @@ import { createLoki, type Loki } from './loki.ts';
 import { updateLogos } from './logos.ts';
 import { updateOrigins, watchOrigins } from './origins.ts';
 import { watchOwnAddress } from './own.ts';
+import { Questions } from './questions.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
 import { idle, isAlive, Runs, serve } from './serve.ts';
@@ -84,13 +85,14 @@ async function stayRunning(settings: Settings): Promise<void> {
       process.exit(0); // Also in the middle of a run; the next one makes up for it.
     });
   const runs = new Runs();
+  const questions = new Questions();
   let changed = new AbortController();
   // Without repetition: somebody is waiting for the page, or the next check comes soon.
   const impatient = () => createLoki(settings.config.source, settings.secrets.loki, []);
 
   const { web } = settings.config;
   if (web) {
-    const handler = () => createHandler({ settings, loki: impatient(), runs });
+    const handler = () => createHandler({ settings, loki: impatient(), runs, questions, log });
     let current = handler();
     settings.onChange = () => {
       log('New settings');

@@ -1143,6 +1143,9 @@
     .sm\:grid-cols-\[1fr_13rem\] {
       grid-template-columns: 1fr 13rem;
     }
+    .sm\:grid-cols-\[1fr_auto\] {
+      grid-template-columns: 1fr auto;
+    }
     .sm\:grid-cols-\[auto_auto_1fr_auto\] {
       grid-template-columns: auto auto 1fr auto;
     }

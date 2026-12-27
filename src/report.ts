@@ -2,7 +2,7 @@
 // Claude's rating cannot remove it or make it look harmless.
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
-import { type Config, fieldName, type Query } from './config.ts';
+import { type Config, fieldName, type Query, queryFields } from './config.ts';
 import { connectionsOf } from './connections.ts';
 import { type FindOrigin, fullOriginText, type Origin, originText } from './origins.ts';
 import { PrivateValue } from './privacy.ts';
@@ -200,6 +200,43 @@ export function originsOf(
   );
 }
 
+/** A report without the queries that Claude does not get, and those that nobody knows any more. */
+export function visibleForClaude<T extends Draft>(report: T, { queries }: Config): T {
+  const isVisible = (name: string | undefined) =>
+    queries.some((query) => query.name === name && query.claude);
+  return {
+    ...report,
+    alerts: report.alerts.filter(({ query }) => isVisible(query)),
+    baseline: report.baseline.filter(({ query }) => isVisible(query)),
+    gotThrough: report.gotThrough?.filter(({ query }) => isVisible(query)),
+    sections: report.sections.filter(({ name }) => isVisible(name)),
+  };
+}
+
+/** Tells by the name shown whether a field is private, so in one query as in all others. */
+function privateNames(config: Config): (name: string) => boolean {
+  const namesOf = (fields: string[]) =>
+    fields.flatMap((field) => config.queries.map((query) => fieldName(config, query, field)));
+  const hidden = new Set(namesOf(config.queries.flatMap((query) => query.private)));
+  const all = new Set(namesOf(config.queries.flatMap(queryFields)));
+  // An older report may have names from before they were changed.
+  return (name) => hidden.size > 0 && (hidden.has(name) || !all.has(name));
+}
+
+/** The values in a report that Claude must not get. */
+export function privateValues(report: Draft, config: Config): string[] {
+  const isPrivate = privateNames(config);
+  const entries = [
+    ...report.alerts,
+    ...report.baseline,
+    ...(report.gotThrough ?? []),
+    ...report.sections.flatMap(({ counts }) => counts.flatMap((count) => count.entries)),
+  ];
+  return entries.flatMap(({ fields }) =>
+    fields.flatMap(([name, value]) => (isPrivate(name) ? [value] : [])),
+  );
+}
+
 /**
  * What Claude gets to see of it: counts, no log lines. Addresses are still in it, and the values
  * of private fields as PrivateValue. Country and provider depend on the configuration; whether an
@@ -207,15 +244,10 @@ export function originsOf(
  */
 export function summaryForClaude(draft: Draft, config: Config): unknown {
   const withOrigins = config.origin.claude;
-  // By the name shown, so that a field private in one query is not told by another one.
-  const hidden = new Set(
-    config.queries
-      .flatMap((query) => query.private)
-      .flatMap((field) => config.queries.map((query) => fieldName(config, query, field))),
-  );
+  const isPrivate = privateNames(config);
   const origins = (fields: ReportEntry['fields']) =>
     fields.flatMap(([name, value]): [string, string][] => {
-      if (hidden.has(name)) return [];
+      if (isPrivate(name)) return [];
       const origin = originIn(draft, value);
       if (origin?.own) return [[`${name} (own)`, 'yes']];
       const text = origin && withOrigins && originText(origin, draft.language);
@@ -225,7 +257,7 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
       ];
     });
   const shown = ([name, value]: [string, string]) =>
-    [name, hidden.has(name) ? new PrivateValue(value) : value] as const;
+    [name, isPrivate(name) ? new PrivateValue(value) : value] as const;
   const entry = ({ fields, count, isNew }: ReportEntry) => ({
     ...Object.fromEntries([...fields.map(shown), ...origins(fields)]),
     lines: count,

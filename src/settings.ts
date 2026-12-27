@@ -110,6 +110,7 @@ export const sections = {
         { path: 'claude.language', kind: 'select', options: ['de', 'en'] },
         { path: 'claude.hints', kind: 'area' },
         { path: 'claude.timeout_seconds', kind: 'number', range: [10, 3_600] },
+        { path: 'claude.questions_per_day', kind: 'number', range: [0, 1_000] },
       ],
       secrets: ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'],
     },

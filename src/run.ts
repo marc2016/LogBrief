@@ -19,6 +19,7 @@ import {
   type QueryFailure,
   type Report,
   summaryForClaude,
+  visibleForClaude,
 } from './report.ts';
 import { loadOutage, removeOldReports, saveReport, statePath } from './storage.ts';
 import { countLines, countOverTime, filteredLines, type QueryResult, runQuery } from './summary.ts';
@@ -166,12 +167,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      const visible = compared.filter(
-        ({ name }) => config.queries.find((query) => query.name === name)!.claude,
-      );
-      const seen = draftReport(config, now, { start, end: now }, visible, failures, findOrigin);
-      const forClaude = { ...seen, problems: draft.problems, origins: draft.origins };
-      rating = await rate(summaryForClaude(forClaude, config), {
+      rating = await rate(summaryForClaude(visibleForClaude(draft, config), config), {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),

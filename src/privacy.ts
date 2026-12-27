@@ -49,7 +49,19 @@ export interface Privacy {
   restore(text: string): string;
 }
 
-export function createPrivacy(config: Config['privacy']): Privacy {
+const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+
+/** @param names private values that are also replaced within texts, such as earlier answers */
+export function createPrivacy(config: Config['privacy'], names: readonly string[] = []): Privacy {
+  // The longest first, because one may be part of another.
+  const known = [...new Set(names)].filter(Boolean).sort((a, b) => b.length - a.length);
+  const nameIn =
+    known.length > 0
+      ? new RegExp(
+          `(?<![\\p{L}\\p{N}_])(?:${known.map(escaped).join('|')})(?![\\p{L}\\p{N}_])`,
+          'gu',
+        )
+      : undefined;
   const keep = networkList(config.keep);
   const listed = Array.isArray(config.replace) ? networkList(config.replace) : undefined;
   const placeholders = new Map<string, string>();
@@ -96,12 +108,25 @@ export function createPrivacy(config: Config['privacy']): Privacy {
     );
   }
 
+  const hideRest = (text: string) =>
+    text
+      // A log line that contains something like a placeholder must not be mixed up with one.
+      .replace(placeholder, '$1_$2')
+      .replace(/[0-9A-Fa-f:.]{2,}/g, hideRun);
+
+  /** The names first, because they may contain anything, also an address. */
+  function hide(text: string): string {
+    let result = '';
+    let end = 0;
+    for (const match of nameIn ? text.matchAll(nameIn) : []) {
+      result += hideRest(text.slice(end, match.index)) + replaced('NAME', match[0]);
+      end = match.index + match[0].length;
+    }
+    return result + hideRest(text.slice(end));
+  }
+
   return {
-    hide: (text) =>
-      text
-        // A log line that contains something like a placeholder must not be mixed up with one.
-        .replace(placeholder, '$1_$2')
-        .replace(/[0-9A-Fa-f:.]{2,}/g, hideRun),
+    hide,
     hideValue: (value) => replaced('NAME', value),
     restore: (text) => text.replace(placeholder, (name) => originals.get(name) ?? name),
   };
