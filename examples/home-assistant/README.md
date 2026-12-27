@@ -41,8 +41,9 @@ You need Loki, Alloy and LogBrief on one machine, for example from
      `http://192.168.1.10:3502/loki/api/v1/push`. The receiver keeps only the lines with the label
      `container_name="homeassistant"`. This way has been tried only with imitated lines, not with
      the app.
-3. **In LogBrief**, take over `queries` and `field_names` from
-   [`config.example.yaml`](config.example.yaml), in `config.yaml` or in the web interface.
+3. **In LogBrief** there is nothing to do: within an hour it finds the logs and uses the queries of
+   [`config.example.yaml`](config.example.yaml) by itself. The page "Queries" of the settings has a
+   button to look at once.
 4. See whether it works, without sending anything:
 
    ```bash

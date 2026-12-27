@@ -2,7 +2,7 @@
 // Claude's rating cannot remove it or make it look harmless.
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
-import type { Config } from './config.ts';
+import { type Config, fieldName, type Query } from './config.ts';
 import { type FindOrigin, type Origin, originText } from './origins.ts';
 import type { Timeline, Window } from './summary.ts';
 import { type Language, type Status, texts } from './texts.ts';
@@ -75,8 +75,8 @@ export interface QueryFailure {
 
 type Draft = Omit<Report, 'kind' | 'note' | 'status' | 'headline' | 'rating'>;
 
-const countTitle = (config: Config, count: { by: string[]; title?: string | undefined }) =>
-  count.title ?? count.by.map((field) => config.field_names[field] ?? field).join(', ');
+const countTitle = (config: Config, query: Query, count: Query['count'][number]) =>
+  count.title ?? count.by.map((field) => fieldName(config, query, field)).join(', ');
 
 /** Everything but the rating. */
 export function draftReport(
@@ -104,11 +104,11 @@ export function draftReport(
     const query = config.queries.find(({ name }) => name === result.name)!;
     const counts = result.counts.map((count, i): ReportCount => {
       const settings = query.count[i]!;
-      const title = countTitle(config, settings);
+      const title = countTitle(config, query, settings);
       const compared = settings.new !== 'ignore';
       const entries = count.entries.map((entry): ReportEntry => ({
         fields: count.by.flatMap((field, f): [string, string][] =>
-          entry.values[f] ? [[config.field_names[field] ?? field, entry.values[f]]] : [],
+          entry.values[f] ? [[fieldName(config, query, field), entry.values[f]]] : [],
         ),
         count: entry.count,
         // If the last run did not get all values, those missing there are likely old.
