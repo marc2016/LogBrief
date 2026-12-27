@@ -117,6 +117,9 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const outage = config.watch.silence !== undefined && loadOutage(config.storage.directory);
   if (outage) problems.push(outageText(config, outage));
 
+  if (config.queries.length === 0)
+    return finish(options, failureReport(config, now, window, 'failed', [t.noQueries]));
+
   const results: QueryResult[] = [];
   const failures: QueryFailure[] = [];
   for (const query of config.queries) {

@@ -13,7 +13,14 @@ source:
   # max_query_series in Loki (500 if not set there).
   max_series: 500
 
-# Any number of queries. Loki does the counting, so there is no limit on the lines.
+# LogBrief brings along queries for some services, such as IPFire, and uses them once Loki has
+# their logs. See "Templates" in the README.
+# templates:
+#   detect: true
+#   off: [npm-streams]         # queries, or whole examples such as ipfire
+#   without_claude: [blocked]  # only in the report
+
+# Any number of your own queries. Loki does the counting, so there is no limit on the lines.
 queries:
   - name: errors
     title: Fehler
