@@ -512,3 +512,26 @@ test('the own address is marked, as far as it was the own one at the time', asyn
     assert.ok(!body.includes('Niederlande'), path);
   }
 });
+
+test('only with a password, reports and logs offer to mark values as known', async (context) => {
+  const one = report();
+  one.sections[0]!.counts[0]!.entries = [
+    { fields: [['Quelle', '203.0.113.7']], count: 3, isNew: true },
+    { fields: [['Quelle', '0.0.0.0/0']], count: 2, isNew: false },
+    { fields: [['Anderes', 'x']], count: 1, isNew: false },
+  ];
+  const lines = async () => [{ time: created, labels: { src: '203.0.113.7' }, text: 'x' }];
+  const headers = { authorization: `Basic ${Buffer.from(':secret').toString('base64')}` };
+  const get = await open(context, { password: 'secret', reports: [one], lines });
+  for (const path of ['/', '/logs?query=blocked&hours=6&text=a+b'])
+    assert.equal((await get(path, { headers })).body.match(/href="\/known\?/g)?.length, 1, path);
+  const logs = (await get('/logs?query=blocked&hours=6&text=a+b', { headers })).body;
+  const link = /href="(\/known\?[^"]*)"/.exec(logs)![1]!.replaceAll('&amp;', '&');
+  const { body } = await get(link, { headers });
+  assert.match(body, /name="from" value="\/logs\?query=blocked&amp;hours=6&amp;text=a\+b"/);
+
+  const without = await open(context, { reports: [one], lines });
+  for (const path of ['/', '/logs']) assert.doesNotMatch((await without(path)).body, /\/known/);
+  assert.equal((await without('/known?query=blocked&match.src=x')).status, 404);
+  assert.equal((await without('/known', { method: 'POST' })).status, 405);
+});

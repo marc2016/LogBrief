@@ -37,6 +37,8 @@ export interface ReportSection {
 
 export interface Notable extends ReportEntry {
   title: string;
+  /** The name of the query. Missing in reports from before it was kept. */
+  query?: string | undefined;
 }
 
 /** Since when logs are missing, in seconds since 1970. */
@@ -115,7 +117,7 @@ export function draftReport(
         isNew: compared && entry.isNew && (settings.new === 'alert' || !count.uncertain),
       }));
       if (settings.new === 'alert') {
-        const notable = entries.map((entry) => ({ title, ...entry }));
+        const notable = entries.map((entry) => ({ title, query: query.name, ...entry }));
         draft.alerts.push(...notable.filter((entry) => entry.isNew));
         if (count.first) draft.baseline.push(...notable);
       }

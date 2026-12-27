@@ -1,6 +1,8 @@
 // Leaves out known devices and addresses, already in Loki, so that totals and top lists
 // are right without them.
-import { isNetwork, type Known, type Query, queryFields } from './config.ts';
+import { isIP } from 'node:net';
+import { isNetwork, type Known, networkList, type Query, queryFields } from './config.ts';
+import { isListed } from './privacy.ts';
 
 function differs(field: string, values: string[]): string {
   const networks = values.filter(isNetwork);
@@ -29,4 +31,25 @@ export function knownFilter(query: Query, known: readonly Known[]): string {
       return `| (${conditions.join(' or ')})`;
     })
     .join(' ');
+}
+
+const matches = (expected: string, value: string) =>
+  isNetwork(expected) && isIP(value) > 0
+    ? isListed(networkList([expected]), value)
+    : expected === value;
+
+/** Whether all lines with these values, by the name of their field, are left out of a query. */
+export function isKnown(
+  query: Query,
+  values: ReadonlyMap<string, string>,
+  known: readonly Known[],
+): boolean {
+  return known.some(
+    (entry) =>
+      (entry.queries?.includes(query.name) ?? true) &&
+      Object.entries(entry.match).every(([field, expected]) => {
+        const value = values.get(field);
+        return value !== undefined && expected.some((one) => matches(one, value));
+      }),
+  );
 }

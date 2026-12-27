@@ -93,6 +93,23 @@ const en = {
     found: (count: string) => `${count} lines`,
     notFound: 'This page does not exist.',
   },
+  known: {
+    mark: 'known',
+    title: 'Mark as known',
+    description:
+      'From the next report on, such lines are neither counted nor reported, and Claude does not ' +
+      'hear of them. You can undo this in the settings.',
+    fields: 'Leave out lines in which all of this applies',
+    scope: 'Where',
+    everywhere: 'In all queries with these fields',
+    onlyIn: (query: string) => `Only in ${query}`,
+    label: 'Name (optional)',
+    cancel: 'Cancel',
+    chooseOne: 'Choose at least one value.',
+    gone: 'There is nothing here that can be marked.',
+    remove: 'Remove',
+    changed: 'The list has changed in the meantime. This is how it is now.',
+  },
   map: {
     name: 'Map',
     title: 'Who connects from where to which service?',
@@ -372,6 +389,23 @@ const de: Texts = {
     newest: (count) => `Die neuesten ${count} Zeilen`,
     found: (count) => `${count} Zeilen`,
     notFound: 'Diese Seite gibt es nicht.',
+  },
+  known: {
+    mark: 'bekannt',
+    title: 'Als bekannt markieren',
+    description:
+      'Solche Zeilen werden ab dem nächsten Bericht nicht mehr gezählt und nicht mehr gemeldet, ' +
+      'und auch Claude erfährt nichts davon. In den Einstellungen lässt sich das rückgängig machen.',
+    fields: 'Zeilen auslassen, bei denen all das zutrifft',
+    scope: 'Wo',
+    everywhere: 'In allen Abfragen mit diesen Feldern',
+    onlyIn: (query) => `Nur in ${query}`,
+    label: 'Name (freiwillig)',
+    cancel: 'Abbrechen',
+    chooseOne: 'Wähle mindestens einen Wert aus.',
+    gone: 'Hier ist nichts, das sich markieren lässt.',
+    remove: 'Entfernen',
+    changed: 'Die Liste hat sich inzwischen geändert. So sieht sie jetzt aus.',
   },
   map: {
     name: 'Karte',
