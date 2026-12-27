@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { rate } from '../src/claude.ts';
-import { createPrivacy } from '../src/privacy.ts';
+import { createPrivacy, PrivateValue } from '../src/privacy.ts';
 import { answered, fakeClaude, fine } from './helpers.ts';
 
 const config = {
@@ -99,4 +99,17 @@ test('Claude Code that hangs or is missing is an error', async () => {
     rate({}, { config, secret, privacy: privacy(), command: '/nope/claude' }),
     /cannot be started/,
   );
+});
+
+test('private values do not reach Claude and are put back', async () => {
+  const claude = fakeClaude(answered({ ...fine, summary: 'NAME-2 von EXT-1' }));
+  const summary = [{ client: '203.0.113.9', user: new PrivateValue('Summer2026!') }];
+  const rating = await rate(summary, {
+    config,
+    secret,
+    privacy: privacy(),
+    command: claude.command,
+  });
+  assert.ok(!claude.calls()[0]!.input.includes('Summer2026'));
+  assert.equal(rating.summary, 'Summer2026! von 203.0.113.9');
 });

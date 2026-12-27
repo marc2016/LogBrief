@@ -1,0 +1,72 @@
+// Runs on a machine with Nextcloud or an SSH server: reads the failed logins to Nextcloud and
+// what the SSH server says, and delivers both to Loki or to the Alloy next to it (receiver.alloy).
+
+// Nextcloud writes one JSON object per line. Only its warnings about logins are of interest; the
+// rest can have file names and more about its users.
+loki.source.file "nextcloud" {
+  targets = [{
+    __path__ = "/nextcloud/nextcloud.log",
+    job      = "logins",
+    log      = "nextcloud",
+    host     = sys.env("HOST"),
+  }]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.process.nextcloud.receiver]
+}
+
+loki.process "nextcloud" {
+  stage.match {
+    selector = "{log=\"nextcloud\"} !~ `\"message\":\"(Login|Two-factor challenge) failed: `"
+    action   = "drop"
+  }
+  // The time in the line counts, also for lines that are read late.
+  stage.json {
+    expressions = { time = "" }
+  }
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339"
+  }
+  stage.label_drop {
+    values = ["filename"]
+  }
+  // Loki refuses what is older than a week. That concerns only the very first start.
+  stage.drop {
+    older_than          = "160h"
+    drop_counter_reason = "too_old"
+  }
+  forward_to = [loki.write.receiver.receiver]
+}
+
+loki.relabel "ssh" {
+  forward_to = []
+
+  // Since version 9.8, OpenSSH logs from processes of their own.
+  rule {
+    source_labels = ["__journal_syslog_identifier"]
+    regex         = "sshd(-session|-auth)?"
+    action        = "keep"
+  }
+}
+
+loki.source.journal "ssh" {
+  path          = "/journal"
+  max_age       = "160h"
+  relabel_rules = loki.relabel.ssh.rules
+  labels        = {
+    job  = "logins",
+    log  = "ssh",
+    host = sys.env("HOST"),
+  }
+  forward_to = [loki.write.receiver.receiver]
+}
+
+loki.write "receiver" {
+  endpoint {
+    url = sys.env("RECEIVER") + "/loki/api/v1/push"
+    // Try for as long as it takes, so that nothing is lost while the other machine is off.
+    max_backoff_retries = 0
+  }
+}

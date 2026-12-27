@@ -13,7 +13,14 @@ source:
   # max_query_series in Loki (500 if not set there).
   max_series: 500
 
-# Any number of queries. Loki does the counting, so there is no limit on the lines.
+# LogBrief brings along queries for some services, such as IPFire, and uses them once Loki has
+# their logs. See "Templates" in the README.
+# templates:
+#   detect: true
+#   off: [npm-streams]         # queries, or whole examples such as ipfire
+#   without_claude: [blocked]  # only in the report
+
+# Any number of your own queries. Loki does the counting, so there is no limit on the lines.
 queries:
   - name: errors
     title: Fehler
@@ -30,13 +37,20 @@ queries:
     # For the map of the web interface, if the lines are about connections: who (from) reached
     # which service (to), and whether that was reached, refused or blocked.
     # connections: { from: client, to: host, kind: reached }
+    # claude: false            # Claude does not get the numbers of this query
     count:
       - by: [component]
         title: Fehler je Komponente
         top: 10 # how many are shown
         new: mark # mark: marked as new, alert: at the top and sent at once, ignore: not compared
+        # new_by: [component]    # only these of the fields tell whether it is new
+        # remember_days: 365     # for this count, instead of compare.remember_days
       - by: [host, client]
         new: ignore
+        # A message at once when there are so many lines with the same values within this time.
+        # burst: { lines: 10, within: 10m }
+    # Fields that Claude gets only as a placeholder, such as user names that somebody typed.
+    # private: [client]
 
 # How the fields are called in the report.
 field_names:
@@ -51,7 +65,7 @@ schedule:
 # Checks between the daily runs.
 watch:
   every: 5m # how often: minutes (m) or hours (h)
-  # New values of counts with new: alert are sent at once, each one once a day at most.
+  # New values of counts with new: alert, and bursts, are sent at once, each one once a day at most.
   alerts: true
   # If the heartbeat had no lines for this time, or Loki could not be read for that long, a
   # message comes, and another one when logs arrive again. Only useful if so much time without
@@ -90,6 +104,11 @@ privacy:
 origin:
   enabled: true
   claude: false # true: Claude gets them too, even if it does not get to see the address
+
+# Marks addresses that are known for attacks. The public list (300 KB) is renewed from GitHub
+# once a day and searched by LogBrief itself. Claude learns of a mark, but not of the address.
+blocklist:
+  enabled: true
 
 # Marks the public address of your own connection. Once an hour LogBrief asks api.ipify.org for it.
 own:

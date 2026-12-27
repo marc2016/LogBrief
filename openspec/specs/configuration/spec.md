@@ -62,3 +62,18 @@ make no reports yet, and begin as soon as they are entered.
 
 - **WHEN** the environment has only `WEB_PASSWORD`
 - **THEN** the start page says what is missing and leads to the settings
+
+### Requirement: Own queries are optional
+
+The configuration SHALL need queries only if templates are switched off. If there is nothing to
+count, the report SHALL say so.
+
+#### Scenario: Only the address of Loki
+
+- **WHEN** the file names only the address of Loki, and Loki has logs of IPFire
+- **THEN** the report has the queries for IPFire
+
+#### Scenario: Nothing to count
+
+- **WHEN** there are no own queries and no logs of a template
+- **THEN** the message says that there is nothing to count yet

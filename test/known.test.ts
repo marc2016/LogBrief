@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseConfig } from '../src/config.ts';
-import { knownFilter } from '../src/known.ts';
+import { type Known, parseConfig, type Query } from '../src/config.ts';
+import { isKnown, knownFilter } from '../src/known.ts';
 import { createLoki } from '../src/loki.ts';
 import { runQuery } from '../src/summary.ts';
 
@@ -73,3 +73,23 @@ test(
     assert.equal(result.counts[0]!.without, 1);
   },
 );
+
+test('a row is known only if all that an entry names is in it', () => {
+  const [query, other] = config.queries as [Query, Query];
+  const entry = (match: Record<string, string[]>, queries?: string[]): Known => ({
+    label: 'x',
+    match,
+    queries,
+  });
+  const row = new Map([
+    ['src', '192.168.5.7'],
+    ['dpt', '53'],
+  ]);
+  const known = (...entries: Known[]) => isKnown(query, row, entries);
+  assert.ok(known(entry({ src: ['192.168.5.0/24'] })));
+  assert.ok(known(entry({ src: ['10.0.0.1', '192.168.5.7'], dpt: ['53'] })));
+  assert.ok(!known(entry({ src: ['192.168.5.7'], dpt: ['80'] })));
+  assert.ok(!known(entry({ src: ['192.168.5.7'], proto: ['UDP'] })));
+  assert.ok(!known(entry({ src: ['192.168.5.7'] }, [other.name])));
+  assert.ok(!isKnown(query, new Map([['src', 'host']]), [entry({ src: ['0.0.0.0/0'] })]));
+});

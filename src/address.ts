@@ -1,5 +1,5 @@
 // Everything that the logs have about one address, for its own page.
-import { type Config, type Query, queryFields } from './config.ts';
+import { type Config, fieldName, type Query, queryFields } from './config.ts';
 import { connectionsOf } from './connections.ts';
 import type { Loki, LokiLines, LokiSeries } from './loki.ts';
 import type { ReportCount, ReportEntry } from './report.ts';
@@ -53,6 +53,7 @@ function groupings(query: Query): Pick<Query['count'][number], 'by' | 'title' | 
 /** The counts without columns that only repeat the address, and none of them twice. */
 function withoutAddress(
   config: Config,
+  query: Query,
   address: string,
   results: CountResult[],
   settings: ReturnType<typeof groupings>,
@@ -66,7 +67,7 @@ function withoutAddress(
     const key = kept.map((f) => by[f]!).join(',');
     if (kept.length === 0 || seen.has(key)) return [];
     seen.add(key);
-    const names = kept.map((f) => config.field_names[by[f]!] ?? by[f]!);
+    const names = kept.map((f) => fieldName(config, query, by[f]!));
     return [
       {
         title: (kept.length === by.length && title) || names.join(', '),
@@ -113,7 +114,7 @@ export async function readAddress(
           first: oldest?.time ?? window.start,
           last: newest?.time ?? window.end,
           timeline,
-          counts: withoutAddress(config, address, counts, settings),
+          counts: withoutAddress(config, query, address, counts, settings),
         },
       ];
     } catch (error) {

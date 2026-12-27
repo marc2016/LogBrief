@@ -1,6 +1,7 @@
 // A small web interface: the last report, older ones, the logs and the settings. It changes
-// nothing but the settings, starts reports and sends test messages. Everything from logs is escaped, and the pages
-// allow no scripts, except for the map, which allows only those of LogBrief.
+// nothing but the settings, which include what is known, starts reports and sends test messages.
+// Everything from logs is escaped, and the pages allow no scripts, except for the map, which
+// allows only those of LogBrief.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
@@ -12,10 +13,12 @@ import {
 } from 'node:http';
 import { isIP } from 'node:net';
 import { readAddress } from './address.ts';
+import { blocklistFailure } from './blocklist.ts';
 import { clean } from './clean.ts';
-import { queryFields } from './config.ts';
+import { fieldName, queryFields } from './config.ts';
 import { connectionsOf, readConnections } from './connections.ts';
 import { Html, html } from './html.ts';
+import { createKnownPages, fieldsOf, type Row } from './known-page.ts';
 import type { Loki, LokiGroups, LokiLines, LokiSeries } from './loki.ts';
 import { mapData, mapFiles, mapPolicy, mapView } from './map-page.ts';
 import { readLogo } from './logos.ts';
@@ -25,6 +28,7 @@ import { isInternal } from './privacy.ts';
 import {
   formatters,
   type Notable,
+  notableTitle,
   outageText,
   type Report,
   type ReportCount,
@@ -156,13 +160,16 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       </html>`;
   }
 
-  const settingsPages = createSettingsPages(settings, token);
+  const settingsPages = createSettingsPages(settings, token, () =>
+    settings.findTemplates(loki, clock()),
+  );
+  const knownPages = createKnownPages(settings, token);
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
   const findService = servicesIn(config.services, directory);
 
-  /** Short values such as addresses stay on one line, long ones may break anywhere. */
+  /** Short values such as IPv4 addresses stay on one line, long ones may break anywhere. */
   const valueCell = (
     findOrigin: FindOrigin,
     value: string,
@@ -170,20 +177,27 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     withServices = false,
   ) => {
     const origin = findOrigin(value);
+    const from = origin && originText(origin, language);
     const service = findService(value);
     const below = (text: string) =>
       html`<span class="block text-xs whitespace-normal text-muted-foreground">${text}</span>`;
     const shown = isAddress(value) ? ui.textLink(`/addresses/${value}`, value) : value || '–';
     const content = html`${shown}${after}${
       service && service.name !== value && below(service.name)
-    }${origin && below(originText(origin, language))}`;
+    }${from && below(from)}${
+      origin?.listed && html`<span class="mt-1 block">${ui.state('warning', t.listed)}</span>`
+    }`;
     return ui.tableCell(
       service || (withServices && mayBeService(value))
         ? html`<span class="flex items-center gap-3"
             >${ui.serviceTile(service)}<span class="min-w-0">${content}</span></span
           >`
         : content,
-      value.length <= 40 ? 'whitespace-nowrap' : 'min-w-48 wrap-anywhere',
+      value.length <= 24
+        ? 'whitespace-nowrap'
+        : value.length <= 40
+          ? 'min-w-40 wrap-anywhere'
+          : 'min-w-48 wrap-anywhere',
     );
   };
 
@@ -191,7 +205,19 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     ...new Set(entries.flatMap(({ fields }) => fields.map(([name]) => name))),
   ];
 
-  function countTable(findOrigin: FindOrigin, entries: ReportEntry[]): Html {
+  /** Whether an entry of a report is known by now, and the link to mark it. */
+  function markOf(queryName: string | undefined, entry: ReportEntry, from: string) {
+    const query = config.queries.find(({ name }) => name === queryName);
+    const values = query && fieldsOf(config, query, entry.fields);
+    return query && values ? knownPages.mark({ query, values, from }) : undefined;
+  }
+
+  /** @param from the place of the table, to come back to after marking something in it */
+  function countTable(
+    findOrigin: FindOrigin,
+    entries: (ReportEntry & { query?: string | undefined })[],
+    from: string,
+  ): Html {
     const names = namesOf(entries);
     const bars = entries.length > 1;
     // Next to known services, the others get a picture as well, so that all are in line.
@@ -201,17 +227,23 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       ),
     );
     const highest = Math.max(...entries.map((entry) => entry.count));
+    const marks = entries.map((entry) => markOf(entry.query, entry, from));
+    const hasLinks = marks.some((mark) => mark?.link);
     const share = 'hidden w-1/3 min-w-20 sm:table-cell';
     return ui.table(
-      html`${names.map((name) => ui.headCell(name))}${ui.headCell(w.count, 'text-right')}${bars && ui.headCell('', share)}`,
-      entries.map((entry) => {
+      html`${names.map((name) => ui.headCell(name))}${ui.headCell(w.count, 'text-right')}${bars && ui.headCell('', share)}${hasLinks && ui.headCell('')}`,
+      entries.map((entry, row) => {
+        const mark = marks[row];
         const values = new Map(entry.fields);
-        const isNew = entry.isNew && html` ${ui.badge(t.newMark, 'attention')}`;
+        const state = mark?.known
+          ? html` ${ui.badge(t.known.mark)}`
+          : entry.isNew && html` ${ui.badge(t.newMark, 'attention')}`;
         const size = highest > 0 ? Math.max(1, (entry.count / highest) * 100) : 0;
         return html`<tr>
-          ${names.map((name, i) => valueCell(findOrigin, values.get(name) ?? '', i === 0 && isNew, withServices.has(name)))}
+          ${names.map((name, i) => valueCell(findOrigin, values.get(name) ?? '', i === 0 && state, withServices.has(name)))}
           ${ui.tableCell(number(entry.count), 'text-right whitespace-nowrap tabular-nums')}
           ${bars && ui.tableCell(ui.bar(size), share)}
+          ${hasLinks && ui.tableCell(mark?.link || '', 'w-9 text-right')}
         </tr>`;
       }),
     );
@@ -222,16 +254,19 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     kind: ui.Kind,
     list: Notable[],
     findOrigin: FindOrigin,
+    from: string,
+    note?: string,
   ): Html[] {
-    return [...new Set(list.map(({ title }) => title))].map((title) => {
+    const titleOf = (one: Notable) => notableTitle(language, heading, one);
+    return [...new Set(list.map(titleOf))].map((title) => {
       const entries = list
-        .filter((one) => one.title === title)
+        .filter((one) => titleOf(one) === title)
         .map((one) => ({ ...one, isNew: false }));
       const name = html`<span class="flex items-center gap-3"
-        >${ui.medal(kind)}<span>${heading}: ${title}</span></span
+        >${ui.medal(kind)}<span>${title}</span></span
       >`;
       return ui.card(
-        html`${ui.cardHeader(name)}${ui.cardContent(countTable(findOrigin, entries))}`,
+        html`${ui.cardHeader(name, note)}${ui.cardContent(countTable(findOrigin, entries, from))}`,
         kind === 'attention' ? 'border-amber-500/50' : '',
       );
     });
@@ -259,14 +294,24 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     );
   }
 
-  function countView(count: ReportCount, alone: boolean, findOrigin: FindOrigin): Html {
+  function countView(
+    count: ReportCount,
+    query: string,
+    alone: boolean,
+    findOrigin: FindOrigin,
+    from: string,
+  ): Html {
     if (count.entries.length === 0) return html``;
     const rest = count.different - count.entries.length;
     const [only, ...others] = namesOf(count.entries);
     const named = only === count.title && others.length === 0;
     return html`<div class="min-w-0 ${(alone || others.length > 0) && 'lg:col-span-2'}">
       ${!named && html`<h3 class="mb-1 px-2 text-sm font-medium">${count.title}</h3>`}
-      ${countTable(findOrigin, count.entries)}
+      ${countTable(
+        findOrigin,
+        count.entries.map((entry) => ({ ...entry, query })),
+        from,
+      )}
       ${
         rest > 0 &&
         html`<p class="mt-2 px-2 text-sm text-muted-foreground">
@@ -319,6 +364,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     created: number,
     earlier: EarlierTotal[],
     findOrigin: FindOrigin,
+    path: string,
   ): Html {
     const { timeline, total } = section;
     const graphs = [
@@ -346,7 +392,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         )}${graphs.length > 0 && ui.cardContent(graphs, 'grid gap-6 lg:grid-cols-2 lg:gap-x-10')}${
           filled.length > 0 &&
           ui.cardContent(
-            filled.map((count) => countView(count, filled.length === 1, findOrigin)),
+            filled.map((count) =>
+              countView(count, section.name, filled.length === 1, findOrigin, `${path}#${id}`),
+            ),
             'grid gap-6 lg:grid-cols-2 lg:gap-x-10',
           )
         }`,
@@ -354,10 +402,18 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     </div>`;
   }
 
-  function reportView(report: Report, note?: string, action: Html | false = false): Html {
+  /** @param path where the report is shown */
+  function reportView(
+    report: Report,
+    path: string,
+    note?: string,
+    action: Html | false = false,
+  ): Html {
     const { rating } = report;
     // Looked up when the page is shown, so that older reports have it as well.
     const findOrigin = originsSince(config, report.window.start);
+    // Where the heading already says that all are listed.
+    const withoutMark: FindOrigin = (address) => ({ ...findOrigin(address), listed: false });
     const earlier = earlierTotals(directory, report);
     const configured = new Set(config.queries.map(({ name }) => name));
     return html`${ui.card(html`
@@ -380,7 +436,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         'flex flex-wrap items-center justify-between gap-3 border-t pt-5',
       )}
     `)}
-    ${notable(t.isNew, 'attention', report.alerts, findOrigin)}
+    ${notable(t.isNew, 'attention', report.alerts, findOrigin, path)}
     ${
       report.problems.length > 0 &&
       ui.alert(
@@ -424,7 +480,8 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         )}`,
       )
     }
-    ${notable(t.firstRun, 'info', report.baseline, findOrigin)}
+    ${notable(t.gotThrough, 'warning', report.gotThrough ?? [], withoutMark, path, t.gotThroughNote)}
+    ${notable(t.firstRun, 'info', report.baseline, findOrigin, path)}
     ${
       report.sections.length > 0 &&
       html`<div class="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3 sm:gap-6">
@@ -449,6 +506,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         report.created,
         earlier(section),
         findOrigin,
+        path,
       ),
     )}`;
   }
@@ -484,7 +542,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   async function logs(parameters: URLSearchParams): Promise<Html> {
     const wanted = parameters.get('query');
-    const query = config.queries.find(({ name }) => name === wanted) ?? config.queries[0]!;
+    const query = config.queries.find(({ name }) => name === wanted) ?? config.queries[0];
+    if (!query)
+      return html`<h1 class="text-2xl font-semibold tracking-tight">${w.logs}</h1>
+        ${message(t.noQueries)}`;
     const asked = Number(parameters.get('hours'));
     const hours = periods.includes(asked) ? asked : 24;
     const contains = clean(parameters.get('text') ?? '', 200);
@@ -511,6 +572,15 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
           ${ui.cardContent(timelineGraph(w.linesPer(timeline.step), timeline, window))}`,
         );
       const findOrigin = originsSince(config, window.start);
+      const here = new URLSearchParams({ query: query.name, hours: String(hours), text: contains });
+      const device = connectionsOf(query)?.from;
+      const marks = lines.map(({ labels }) => {
+        const values = new Map(fields.map((field) => [field, clean(labels[field] ?? '')]));
+        const chosen = device && values.get(device) ? [device] : undefined;
+        const row: Row = { query, values, from: `/logs?${here}`, chosen };
+        return knownPages.mark(row);
+      });
+      const hasLinks = marks.some(({ link }) => link);
       const heading = lines.length >= lineLimit ? w.newest : w.found;
       result =
         lines.length === 0
@@ -521,18 +591,23 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
                 ui.table(
                   [
                     w.time,
-                    ...fields.map((field) => config.field_names[field] ?? field),
+                    ...fields.map((field) => fieldName(config, query, field)),
                     w.line,
+                    ...(hasLinks ? [''] : []),
                   ].map((name) => ui.headCell(name)),
                   lines.map(
-                    (line) =>
+                    (line, row) =>
                       html`<tr class="max-sm:flex max-sm:flex-wrap max-sm:py-1">
-                        ${ui.tableCell(time(line.time), 'whitespace-nowrap tabular-nums')}
+                        ${ui.tableCell(
+                          html`${time(line.time)}${marks[row]!.known && html` ${ui.badge(t.known.mark)}`}`,
+                          'whitespace-nowrap tabular-nums',
+                        )}
                         ${fields.map((field) => valueCell(findOrigin, clean(line.labels[field] ?? '')))}
                         ${ui.tableCell(
                           clean(line.text, 2_000),
-                          'font-mono max-sm:w-full max-sm:pt-0 sm:min-w-72 text-xs leading-5 wrap-anywhere text-muted-foreground',
+                          'font-mono max-sm:order-last max-sm:w-full max-sm:pt-0 sm:min-w-72 text-xs leading-5 wrap-anywhere text-muted-foreground',
                         )}
+                        ${hasLinks && ui.tableCell(marks[row]!.link || '', marks[row]!.link ? 'max-sm:ml-auto' : 'max-sm:hidden')}
                       </tr>`,
                   ),
                   // On a phone the line is below its fields instead of far to the right.
@@ -616,6 +691,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
               ${address}
             </h1>
             ${about.length > 0 && html`<p class="text-muted-foreground">${about.join(' · ')}</p>`}
+            ${origin?.listed && ui.state('warning', t.listed)}
           </div>`,
         'flex items-start gap-4',
       )}
@@ -689,7 +765,8 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
           ${
             counts.length > 0 &&
             ui.cardContent(
-              counts.map((count) => countView(count, counts.length === 1, findOrigin)),
+              // Without the column of the address, a row says too little to be marked as known.
+              counts.map((count) => countView(count, '', counts.length === 1, findOrigin, '')),
               'grid gap-6 lg:grid-cols-2 lg:gap-x-10',
             )
           }`,
@@ -720,6 +797,14 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
           t.noOrigins,
           html`<p class="wrap-anywhere">${t.originsFailed(failure)}</p>`,
         );
+      const unmarked = config.blocklist.enabled && blocklistFailure(directory);
+      const noBlocklist =
+        unmarked &&
+        ui.alert(
+          'attention',
+          t.noBlocklist,
+          html`<p class="wrap-anywhere">${t.blocklistFailed(unmarked)}</p>`,
+        );
       // Sent since that report, which may say that all is fine.
       const alerts = config.watch.alerts
         ? loadAlerts(directory).alerts.filter((one) => one.time > (report?.created ?? 0))
@@ -729,13 +814,14 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         'attention',
         alerts,
         originsSince(config, report?.created ?? 0),
+        path,
       );
       return page(
         w.current,
         path,
-        html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${newSince}${
+        html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${noBlocklist || ''}${newSince}${
           report
-            ? reportView(report, next, starter(busy))
+            ? reportView(report, path, next, starter(busy))
             : ui.card(
                 ui.cardContent(
                   html`<p>${w.noReport} ${next}</p>
@@ -749,6 +835,11 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     }
     const settingsPage = settingsPages.show(path, url.searchParams.has('saved'));
     if (settingsPage) return page(settingsPage.title, '/settings', settingsPage.content);
+    if (path === '/known') {
+      const form = knownPages.show(url.searchParams);
+      if (!form) throw new NotFound();
+      return page(t.known.title, path, form);
+    }
     if (path === '/reports') return page(w.reports, path, reports());
     if (path === '/map') {
       const hasQueries = config.queries.some((query) => connectionsOf(query) !== undefined);
@@ -761,7 +852,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const name = /^\/reports\/([\d_-]+)$/.exec(path)?.[1];
     const report = name && readReport(directory, name);
     if (!report) throw new NotFound();
-    return page(w.reportOf(time(report.created)), '/reports', reportView(report));
+    return page(w.reportOf(time(report.created)), '/reports', reportView(report, path));
   }
 
   let kept: { time: number; data: Promise<string> } | undefined;
@@ -815,7 +906,8 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const address = request.url ?? '';
     const starting = runs && address === '/run';
     const sent =
-      request.method === 'POST' && (starting || (password && settingsPages.takes(address)));
+      request.method === 'POST' &&
+      (starting || (password && (settingsPages.takes(address) || knownPages.takes(address))));
     if (!sent && request.method !== 'GET' && request.method !== 'HEAD') {
       response.setHeader('allow', 'GET, HEAD');
       return send(405, 'text/plain', 'Only GET');
@@ -844,7 +936,12 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         return send(403, 'text/html', page('403', '', message(w.outdated)).text);
       let location = '/';
       if (starting) runs.request(clock());
-      else {
+      else if (knownPages.takes(address)) {
+        const result = knownPages.take(form);
+        if ('content' in result)
+          return send(422, 'text/html', page(t.known.title, '', result.content).text);
+        location = result.location;
+      } else {
         const result = await settingsPages.take(address, form);
         if ('content' in result)
           return send(

@@ -172,6 +172,23 @@ test('a query that fails does not take the others along', async () => {
   );
 });
 
+test('known attackers are marked, but not what is added up', async () => {
+  const lines: FindOrigin = (address) => ({ country: 'NL', listed: address.startsWith('203.') });
+  const loki: LokiGroups = {
+    groups: async (logql, start) =>
+      logql.startsWith('topk')
+        ? Array.from({ length: 1_600 }, (_, i) => ({
+            labels: { src: `203.0.${Math.floor(i / 250)}.${i % 250}` },
+            points: [[start, 1]] as [number, number][],
+          }))
+        : [{ labels: {}, points: [[start, 1_600]] }],
+  };
+  const { connections } = await readConnections(loki, config(blocked), now, lines);
+  assert.ok(connections.length > 1_000);
+  for (const one of connections) assert.equal(one.listed, one.from ? true : undefined);
+  assert.ok(connections.some(({ from }) => from === ''));
+});
+
 test('the time zone tells the own country', () => {
   assert.equal(countryOf('Europe/Berlin', ['AT', 'DE', 'FR']), 'DE');
   assert.equal(countryOf('UTC', ['AT', 'DE', 'FR']), undefined);

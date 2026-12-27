@@ -69,4 +69,7 @@ locally with `scripts/check-openspec-issues.sh`.
 - **Never commit** `.env`, an own `config.yaml`, logs or reports. Examples and tests use
   addresses reserved for documentation (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24,
   2001:db8::/32) and private ones.
+- **Examples are templates.** The queries in `examples/*/config.example.yaml` run by themselves for
+  everybody with such logs. A new example needs its title in `src/examples.ts`, names that no other
+  one uses, and its texts in English in `src/templates.ts`; the tests check that.
 - **Report texts** exist in German and English, in `src/texts.ts`. Add both.

@@ -14,7 +14,7 @@ import type { Loki, LokiGroups, LokiSeries } from '../src/loki.ts';
 
 export const temporary = () => mkdtempSync(join(tmpdir(), 'logbrief-test-'));
 
-export type FakeLoki = Loki & LokiSeries;
+export type FakeLoki = Loki & LokiSeries & LokiGroups;
 
 /** For tests in which the counts over the period do not matter. */
 export const noSeries: LokiSeries & LokiGroups = {
@@ -148,6 +148,12 @@ export function placeLists(directory: string): void {
   mkdirSync(join(directory, 'origins'), { recursive: true });
   writeFileSync(join(directory, 'origins', 'user-country.mmdb'), countryList);
   writeFileSync(join(directory, 'origins', 'iptoasn-asn.mmdb'), providerList);
+}
+
+/** Puts a list of known attackers into a data directory. */
+export function placeBlocklist(directory: string, ...addresses: string[]): void {
+  mkdirSync(join(directory, 'blocklist'), { recursive: true });
+  writeFileSync(join(directory, 'blocklist', 'ipsum.txt'), `${addresses.join('\n')}\n`);
 }
 
 /** The smallest pictures; the second one would run a script if it were a page. */

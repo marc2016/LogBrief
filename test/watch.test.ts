@@ -30,6 +30,7 @@ source: { url: 'http://loki:3100', heartbeat: '{job="fw"}' }
 queries: [{ name: all, logql: '{job="fw"}' }]
 watch: { silence: 1h }
 claude: { enabled: false }
+blocklist: { enabled: false }
 storage: { directory: ${data} }
 delivery: { file: { directory: ${sent} } }
 `);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { clean } from '../src/clean.ts';
 import { parseConfig } from '../src/config.ts';
@@ -185,5 +186,30 @@ test(
       end: end + 10,
     });
     assert.equal(uneven.counts[0], 6_002);
+
+    const example = parseConfig(readFileSync('examples/ipfire/config.example.yaml', 'utf8'));
+    const devices = example.queries.find(({ name }) => name === 'devices')!;
+    devices.logql = devices.logql.replace('job="ipfire"', `job="${job}-dhcp"`);
+    const ack = 'dhcpd: DHCPACK on 192.168.1.50 to 02:00:5e:10:00:01';
+    const faked = 'x) via blue0 dhcpd: DHCPACK on 192.168.1.9 to 02:00:5e:10:00:09 (y';
+    const dhcp = [
+      `${ack} (Chromecast) via green0`,
+      `${ack} via green0`,
+      `${ack} (${faked}) via green0`,
+      'dhcpd: DHCPREQUEST for 192.168.1.50 from 02:00:5e:10:00:01 (Chromecast) via green0',
+    ].map((line, i) => [`${end - 60 + i}000000000`, line]);
+    const more = await fetch(`${url}/loki/api/v1/push`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ streams: [{ stream: { job: `${job}-dhcp` }, values: dhcp }] }),
+    });
+    assert.equal(more.status, 204, await more.text());
+    const found = await runQuery(loki, devices, { start: end - 3_600, end }, 500);
+    assert.equal(found.total, 3);
+    const rest = ['192.168.1.50', '02:00:5e:10:00:01', 'green0'];
+    assert.deepEqual(
+      new Set(found.counts[0]!.entries.map(({ values }) => JSON.stringify(values))),
+      new Set(['Chromecast', '', faked].map((name) => JSON.stringify([name, ...rest]))),
+    );
   },
 );

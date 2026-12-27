@@ -2,10 +2,11 @@
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { createAlertWatch } from './alerts.ts';
+import { updateBlocklist, watchBlocklist } from './blocklist.ts';
 import { claudeCode } from './claude-code.ts';
 import { type Config, ConfigError } from './config.ts';
 import { channelsOf } from './delivery.ts';
-import { createLoki } from './loki.ts';
+import { createLoki, type Loki } from './loki.ts';
 import { updateLogos } from './logos.ts';
 import { updateOrigins, watchOrigins } from './origins.ts';
 import { watchOwnAddress } from './own.ts';
@@ -13,6 +14,7 @@ import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
 import { idle, isAlive, Runs, serve } from './serve.ts';
 import { Settings } from './settings.ts';
+import { unknownTemplates } from './templates.ts';
 import { createLogWatch } from './watch.ts';
 import { createHandler, startWeb } from './web.ts';
 
@@ -32,6 +34,8 @@ Options:
 `;
 
 const log = (message: string) => console.log(`${new Date().toISOString()} ${message}`);
+/** How often is looked for logs that a template is for, in seconds. */
+const searchEvery = 3_600;
 const now = () => Math.floor(Date.now() / 1_000);
 
 /** A run that reports even its own unexpected failure. */
@@ -58,6 +62,18 @@ const optionsOf = ({ config, secrets }: Settings) => ({
   log,
 });
 
+/** Uses the templates whose logs are in Loki. Tells whether Loki could be asked. */
+async function findTemplates(settings: Settings, loki: Loki, save = true): Promise<boolean> {
+  try {
+    const added = await settings.findTemplates(loki, now(), save);
+    if (added.length > 0) log(`Found logs for these templates: ${added.join(', ')}`);
+    return true;
+  } catch (error) {
+    log(`Looking for templates: ${(error as Error).message}`);
+    return false;
+  }
+}
+
 /** Shows the web interface and makes the reports, always with the newest settings. */
 async function stayRunning(settings: Settings): Promise<void> {
   const stop = new AbortController();
@@ -77,13 +93,16 @@ async function stayRunning(settings: Settings): Promise<void> {
     const handler = () => createHandler({ settings, loki: impatient(), runs });
     let current = handler();
     settings.onChange = () => {
-      log('New settings from the web interface');
+      log('New settings');
       current = handler();
       changed.abort();
     };
     await startWeb((request, response) => current(request, response), web.port);
     log(`Web interface on port ${web.port}${settings.secrets.web ? '' : ', without a password'}`);
   }
+
+  // Before anything else, because new templates start the loop below again.
+  let searched = (await findTemplates(settings, impatient())) ? now() : -Infinity;
 
   for (let makeUp = true; !stop.signal.aborted; makeUp = false) {
     changed = new AbortController();
@@ -101,6 +120,7 @@ async function stayRunning(settings: Settings): Promise<void> {
     if (config.claude.enabled && secrets.claude)
       claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
     if (config.origin.enabled) void updateOrigins(config.storage.directory, log);
+    if (config.blocklist.enabled) void updateBlocklist(config.storage.directory, log);
     void watchOwnAddress(config, now(), log);
     const watched = { ...options, loki: impatient() };
     const watchLogs = createLogWatch(watched);
@@ -114,9 +134,12 @@ async function stayRunning(settings: Settings): Promise<void> {
       run: (at) => run({ ...options, now: at }),
       check: async (at) => {
         if (config.origin.enabled) void watchOrigins(config.storage.directory, log);
+        if (config.blocklist.enabled) void watchBlocklist(config.storage.directory, log);
         await watchOwnAddress(config, at, log);
         // Without logs there is nothing new to find, and the message about that is enough.
         if (await watchLogs(at)) await watchAlerts(at);
+        if (at - searched >= searchEvery && (await findTemplates(settings, watched.loki)))
+          searched = at;
       },
     });
   }
@@ -154,21 +177,29 @@ async function main(): Promise<number> {
   if (settings.problems.length > 0 && !canWait) throw new ConfigError([...settings.problems]);
   const { changed } = settings;
   const origin = changed.length > 0 && `Set in the web interface: ${changed.join(', ')}`;
+  const strange = unknownTemplates(settings.config);
+  const unknown = strange.length > 0 && `No such template: ${strange.join(', ')}`;
   if (command === 'check') {
     const { config } = settings;
-    console.log(`${path} is fine: ${config.queries.map((query) => query.name).join(', ')}`);
+    console.log(
+      `${path} is fine: ${config.queries.map((query) => query.name).join(', ') || 'no logs found yet'}`,
+    );
     if (origin) console.log(origin);
+    if (unknown) console.log(unknown);
     console.log(deliveryOf(config));
     return 0;
   }
   if (command === 'run') {
     const dryRun = values['dry-run'];
+    const { config, secrets } = settings;
+    await findTemplates(settings, createLoki(config.source, secrets.loki), !dryRun);
     const { report, arrived } = await run({ ...optionsOf(settings), now: now(), dryRun });
     if (dryRun) console.log(`${reportTitle(report)}\n\n${renderText(report)}`);
     return report.status === 'failed' || !(arrived || dryRun) ? 1 : 0;
   }
   log(`LogBrief ${packageJson.version}`);
   if (origin) log(origin);
+  if (unknown) log(unknown);
   await stayRunning(settings);
   return 0;
 }

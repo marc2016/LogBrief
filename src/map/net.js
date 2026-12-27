@@ -17,6 +17,7 @@ export function createNet({ data, look }) {
       id,
       links: some,
       country: some[0].country,
+      listed: some[0].listed,
       radius: 12 + 9 * Math.sqrt(d3.sum(some, (link) => link.total) / peak),
     })),
   ];
@@ -127,6 +128,11 @@ export function createNet({ data, look }) {
           g.stroke();
           const size = node.country === LAN ? 10 : 12;
           brush.text(node.country || '?', node.x, node.y + 0.5, { size, align: 'center' });
+          if (node.listed) {
+            const [x, y] = [node.x + node.radius * 0.95, node.y - node.radius * 0.95];
+            brush.disc(x, y, 8, colours.ink);
+            brush.text('!', x, y + 0.5, { size: 11, align: 'center', colour: colours.card });
+          }
         } else {
           g.globalAlpha = live ? 1 : 0.35;
           brush.tile(node.id, node.x, node.y, node.radius * 2 - 4);
