@@ -1,0 +1,5 @@
+- [x] 1.1 Add and remove known entries in the settings, with tests
+- [x] 1.2 Tell whether the values of a row are known, with tests
+- [x] 2.1 The form to mark values, and its links in reports, messages and logs, with tests
+- [x] 2.2 The list in the settings, with tests
+- [x] 3.1 README

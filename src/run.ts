@@ -118,6 +118,9 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const outage = config.watch.silence !== undefined && loadOutage(config.storage.directory);
   if (outage) problems.push(outageText(config, outage));
 
+  if (config.queries.length === 0)
+    return finish(options, failureReport(config, now, window, 'failed', [t.noQueries]));
+
   const results: QueryResult[] = [];
   const failures: QueryFailure[] = [];
   for (const query of config.queries) {
@@ -163,7 +166,12 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      rating = await rate(summaryForClaude(draft, config.origin.claude), {
+      const visible = compared.filter(
+        ({ name }) => config.queries.find((query) => query.name === name)!.claude,
+      );
+      const seen = draftReport(config, now, { start, end: now }, visible, failures, findOrigin);
+      const forClaude = { ...seen, problems: draft.problems, origins: draft.origins };
+      rating = await rate(summaryForClaude(forClaude, config), {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),

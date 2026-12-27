@@ -109,6 +109,25 @@ queries:
       - by: [dst]
         new: ignore
 
+  # Devices that got an address from the DHCP server of IPFire. A message comes when the
+  # hardware address was not there before; name and address may change.
+  - name: devices
+    title: Geräte im Netz
+    logql: '{job="ipfire"} |~ `^[^(]*dhcpd(\[\d+\])?: DHCPACK on `'
+    parse:
+      regex:
+        - 'DHCPACK on (?P<ip>\S+) to (?P<mac>[0-9a-f:]+) '
+        - 'DHCPACK on \S+ to \S+ \((?P<device>.*)\) via '
+        - '^.* via (?P<net>\S+)'
+    claude: false # names of devices are nobody's business
+    count:
+      - by: [device, ip, mac, net]
+        title: Gerät
+        top: 50
+        new: alert
+        new_by: [mac]
+        remember_days: 365 # a device may be away for a while
+
 field_names:
   src: Quelle
   dst: Ziel
@@ -117,14 +136,18 @@ field_names:
   signature: Regel
   priority: Stufe
   action: Aktion
+  device: Name
+  ip: IP-Adresse
+  mac: MAC-Adresse
+  net: Netz
 
 schedule:
   time: '07:00'
   period: 24h
   timezone: Europe/Berlin
 
-# New openings (new: alert) are sent at once. And a firewall always has something to log. If nothing arrives for an hour, a message comes at
-# once, and another one when it goes on.
+# New openings and devices (new: alert) are sent at once. And a firewall always has something to
+# log. If nothing arrives for an hour, a message comes at once, and another one when it goes on.
 watch:
   every: 5m
   alerts: true
@@ -139,6 +162,8 @@ known: []
   # - label: Fernseher, fragt ständig nach Google-DNS
   #   match: { src: 192.168.1.50, dpt: 53 }
   #   queries: [blocked-inside]
+  # - label: Laptop, der nie gemeldet werden soll
+  #   match: { mac: '02:00:5e:10:00:01' }
 
 privacy:
   replace: all

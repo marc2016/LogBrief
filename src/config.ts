@@ -3,6 +3,7 @@
 import { BlockList, isIP } from 'node:net';
 import { type Document, LineCounter, parseDocument } from 'yaml';
 import { z } from 'zod';
+import { examples } from './examples.ts';
 
 export class ConfigError extends Error {
   readonly problems: string[];
@@ -72,11 +73,22 @@ const minutes = z
   .regex(/^[1-9]\d{0,3}[mh]$/, 'must be a number of minutes or hours such as 5m or 1h')
   .transform((value) => Number.parseInt(value, 10) * (value.endsWith('h') ? 3_600 : 60));
 
+/** Many lines with the same values within a short time. */
+const burst = z.strictObject({
+  lines: z.int().min(2).max(1_000_000),
+  within: minutes.refine((seconds) => seconds <= 86_400, 'must be at most 24h').prefault('10m'),
+});
+
 const count = z.strictObject({
   by: z.array(field).min(1),
   title: text.optional(),
   top: z.int().min(1).max(50).default(10),
   new: z.enum(['mark', 'alert', 'ignore']).default('mark'),
+  burst: burst.optional(),
+  // Which of the fields tell whether it is new, if not all; the others are only shown.
+  new_by: z.array(field).min(1).optional(),
+  // Instead of compare.remember_days.
+  remember_days: z.int().min(0).max(3_650).optional(),
 });
 
 /** What the lines of a query say about connections, for the map. */
@@ -104,10 +116,17 @@ const query = z.strictObject({
     .optional(),
   labels: z.array(field).default([]),
   count: z.array(count).default([]),
+  // Fields that Claude does not get to see, such as what somebody typed as user name.
+  private: z.array(field).default([]),
+  // Whether Claude gets the numbers of this query.
+  claude: z.boolean().default(true),
   connections: z.union([connections, z.literal(false)]).optional(),
 });
 
 const matchValue = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1));
+
+const templateQueries = () =>
+  examples().flatMap(({ queries }) => queries.map((one) => query.parse(one)));
 
 const schema = z
   .strictObject({
@@ -118,7 +137,22 @@ const schema = z
       heartbeat: text.optional(),
       max_series: z.int().min(1).max(100_000).default(500),
     }),
-    queries: z.array(query).min(1),
+    // May be missing if templates are used.
+    queries: z
+      .array(query)
+      .nullish()
+      .transform((queries) => queries ?? []),
+    // The queries that LogBrief brings along, see src/templates.ts.
+    templates: z
+      .strictObject({
+        // Whether those whose logs are in Loki are used.
+        detect: z.boolean().default(true),
+        // Names of queries or whole templates that are not wanted.
+        off: z.array(text).default([]),
+        // Names of queries whose numbers Claude does not get.
+        without_claude: z.array(text).default([]),
+      })
+      .prefault({}),
     // How fields are called in the report, such as src: Source.
     field_names: z.record(field, text).default({}),
     schedule: z
@@ -138,7 +172,7 @@ const schema = z
     watch: z
       .strictObject({
         every: minutes.prefault('5m'),
-        // Whether new values of counts set to alert are sent at once.
+        // Whether bursts, and new values of counts set to alert, are sent at once.
         alerts: z.boolean().default(true),
         // For how long the heartbeat may have no lines. Without it, that is not checked.
         silence: minutes.optional(),
@@ -257,6 +291,8 @@ const schema = z
       if (config.watch.silence < 2 * config.watch.every)
         problem(['watch', 'silence'], 'must be at least twice as long as watch.every');
     }
+    if (config.queries.length === 0 && !config.templates.detect)
+      problem(['queries'], 'is missing, and templates.detect is off');
     const names = new Set<string>();
     config.queries.forEach((entry, q) => {
       if (names.has(entry.name)) problem(['queries', q, 'name'], `"${entry.name}" is used twice`);
@@ -268,6 +304,10 @@ const schema = z
             problem(['queries', q, 'parse', 'regex'], 'needs a named group such as (?P<src>\\S+)');
         });
       }
+      entry.private.forEach((name, p) => {
+        if (!fields.includes(name))
+          problem(['queries', q, 'private', p], `"${name}" is no field of this query`);
+      });
       const groupings = new Set<string>();
       entry.count.forEach((one, c) => {
         one.by.forEach((name, b) => {
@@ -277,6 +317,10 @@ const schema = z
               `"${name}" is no field of this query (it has ${fields.join(', ') || 'none'}); ` +
                 'read it under parse, or name it under labels if Loki already has it',
             );
+        });
+        one.new_by?.forEach((name, b) => {
+          if (!one.by.includes(name))
+            problem(['queries', q, 'count', c, 'new_by', b], `"${name}" is not one of by`);
         });
         const grouping = one.by.join(',');
         if (new Set(one.by).size < one.by.length || groupings.has(grouping))
@@ -292,12 +336,15 @@ const schema = z
           problem(['queries', q, 'connections', 'to'], 'is missing');
       }
     });
+    // Known entries may also be about templates, whether they are used at the moment or not.
+    const all = config.known.length > 0 ? [...config.queries, ...templateQueries()] : [];
     config.known.forEach((entry, k) => {
       entry.queries?.forEach((name, n) => {
-        if (!names.has(name)) problem(['known', k, 'queries', n], `there is no query "${name}"`);
+        if (!all.some((one) => one.name === name))
+          problem(['known', k, 'queries', n], `there is no query "${name}"`);
       });
       const wanted = Object.keys(entry.match);
-      const applies = config.queries.some(
+      const applies = all.some(
         (one) =>
           (entry.queries?.includes(one.name) ?? true) &&
           wanted.every((name) => queryFields(one).includes(name)),
@@ -307,14 +354,24 @@ const schema = z
     });
   });
 
-export type Config = z.output<typeof schema>;
-export type Query = Config['queries'][number];
+type Checked = z.output<typeof schema>;
+export type Known = Checked['known'][number];
+export type Query = z.output<typeof query> & {
+  /** Only of a template: how its fields are called. */
+  fieldNames?: Record<string, string>;
+  /** Only of a template: entries to leave out besides those of the configuration. */
+  known?: Known[];
+};
+export type Config = Omit<Checked, 'queries'> & { queries: Query[] };
 export type Count = Query['count'][number];
 export type Connections = z.output<typeof connections>;
-export type Known = Config['known'][number];
+
+/** How a field of a query is called in the report. */
+export const fieldName = (config: Config, query: Query | undefined, field: string): string =>
+  query?.fieldNames?.[field] ?? config.field_names[field] ?? field;
 
 /** The fields that a query can count by. */
-export function queryFields(entry: Pick<Query, 'parse' | 'labels'>): string[] {
+export function queryFields(entry: Pick<z.output<typeof query>, 'parse' | 'labels'>): string[] {
   const parsed = !entry.parse
     ? []
     : 'regex' in entry.parse

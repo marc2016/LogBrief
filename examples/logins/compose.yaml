@@ -1,0 +1,30 @@
+# The collector for a machine with Nextcloud, an SSH server or both. It has a Compose file of its
+# own, so that it can be updated and restarted without touching them. See README.md.
+services:
+  alloy:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: [run, --disable-reporting, --storage.path=/var/lib/alloy/data, /etc/alloy/config.alloy]
+    environment:
+      RECEIVER: ${RECEIVER:?set it in .env}
+      HOST: ${HOST_NAME:?set it in .env}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - alloy:/var/lib/alloy/data
+      # Without the machine's own folders, Docker must not create them: an empty
+      # /var/log/journal would change where the system keeps its logs.
+      - type: bind
+        source: ${JOURNAL:-/var/log/journal}
+        target: /journal
+        read_only: true
+        bind: { create_host_path: false }
+      # Leave out these lines on a machine without Nextcloud.
+      - type: bind
+        source: ${NEXTCLOUD_LOGS:?set it in .env}
+        target: /nextcloud
+        read_only: true
+        bind: { create_host_path: false }
+    security_opt: ['no-new-privileges:true']
+
+volumes:
+  alloy:

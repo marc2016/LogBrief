@@ -122,10 +122,20 @@ test('without Claude the numbers still arrive', () => {
 });
 
 test('Claude sees counts and what is new', () => {
-  const summary = JSON.stringify(summaryForClaude(draft()));
+  const summary = JSON.stringify(summaryForClaude(draft(), config));
   assert.match(summary, /"alerts":\[\{"what":"Freigabe von außen","Port":"22"/);
   assert.match(summary, /"previous_total":1000/);
   assert.ok(!summary.includes('203.0.113.3'), 'only what is shown');
+});
+
+test('private fields are in the report, but not in what Claude gets', () => {
+  const secretive = structuredClone(config);
+  secretive.queries[0]!.private = ['dst'];
+  const [address] = today[0]!.counts[0]!.entries.map(({ values }) => values[1]!);
+  assert.ok(JSON.stringify(summaryForClaude(draft(), config)).includes(address!));
+  const summary = JSON.stringify(summaryForClaude(draft(), secretive));
+  assert.ok(!summary.includes(address!));
+  assert.match(summary, /"Port":"22"/);
 });
 
 test('counts that are cut off or never match are named as problems', () => {
@@ -193,6 +203,6 @@ claude: { language: de }
     renderText(report),
     /Durchgekommen trotz Angreiferliste: Zugriffe\n- Dienst nas\.example\.org, Von 203\.0\.113\.7 \[auf Angreiferliste\] \(1×\)/,
   );
-  const summary = summaryForClaude(made) as { reached_from_blocklist: unknown[] };
+  const summary = summaryForClaude(made, visits) as { reached_from_blocklist: unknown[] };
   assert.equal(summary.reached_from_blocklist.length, 1);
 });

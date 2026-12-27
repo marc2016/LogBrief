@@ -2,9 +2,10 @@
 // Claude's rating cannot remove it or make it look harmless.
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
-import type { Config } from './config.ts';
+import { type Config, fieldName, type Query } from './config.ts';
 import { connectionsOf } from './connections.ts';
 import { type FindOrigin, fullOriginText, type Origin, originText } from './origins.ts';
+import { PrivateValue } from './privacy.ts';
 import type { Timeline, Window } from './summary.ts';
 import { type Language, type Status, texts } from './texts.ts';
 
@@ -38,6 +39,10 @@ export interface ReportSection {
 
 export interface Notable extends ReportEntry {
   title: string;
+  /** The name of the query. Missing in reports from before it was kept. */
+  query?: string | undefined;
+  /** Set if it is not new, but came this often within so many seconds. */
+  within?: number | undefined;
 }
 
 /** Since when logs are missing, in seconds since 1970. */
@@ -78,8 +83,14 @@ export interface QueryFailure {
 
 type Draft = Omit<Report, 'kind' | 'note' | 'status' | 'headline' | 'rating'>;
 
-const countTitle = (config: Config, count: { by: string[]; title?: string | undefined }) =>
-  count.title ?? count.by.map((field) => config.field_names[field] ?? field).join(', ');
+export const countTitle = (config: Config, query: Query, count: Query['count'][number]) =>
+  count.title ?? count.by.map((field) => fieldName(config, query, field)).join(', ');
+
+/** The values of an entry with the names of their fields, without empty ones. */
+export const fieldsOf = (config: Config, query: Query, by: string[], values: string[]) =>
+  by.flatMap((field, f): [string, string][] =>
+    values[f] ? [[fieldName(config, query, field), values[f]]] : [],
+  );
 
 /** Everything but the rating. */
 export function draftReport(
@@ -115,18 +126,16 @@ export function draftReport(
       withAddress.find(({ by }) => by.includes(connections?.to ?? '')) ?? withAddress[0];
     const counts = result.counts.map((count, i): ReportCount => {
       const settings = query.count[i]!;
-      const title = countTitle(config, settings);
+      const title = countTitle(config, query, settings);
       const compared = settings.new !== 'ignore';
       const entries = count.entries.map((entry): ReportEntry => ({
-        fields: count.by.flatMap((field, f): [string, string][] =>
-          entry.values[f] ? [[config.field_names[field] ?? field, entry.values[f]]] : [],
-        ),
+        fields: fieldsOf(config, query, count.by, entry.values),
         count: entry.count,
         // If the last run did not get all values, those missing there are likely old.
         isNew: compared && entry.isNew && (settings.new === 'alert' || !count.uncertain),
       }));
       if (settings.new === 'alert') {
-        const notable = entries.map((entry) => ({ title, ...entry }));
+        const notable = entries.map((entry) => ({ title, query: query.name, ...entry }));
         draft.alerts.push(...notable.filter((entry) => entry.isNew));
         if (count.first) draft.baseline.push(...notable);
       }
@@ -136,7 +145,7 @@ export function draftReport(
           (_, e) => findOrigin(count.entries[e]!.values[place] ?? '')?.listed,
         );
         const title = titleOf(result.name);
-        draft.gotThrough!.push(...listed.map((entry) => ({ title, ...entry })));
+        draft.gotThrough!.push(...listed.map((entry) => ({ title, query: query.name, ...entry })));
       }
       const full = `${titleOf(result.name)}: ${title}`;
       if (count.truncated && compared) draft.problems.push(t.incomplete(full));
@@ -192,13 +201,21 @@ export function originsOf(
 }
 
 /**
- * What Claude gets to see of it: counts, no log lines.
- * @param withOrigins whether that includes the country and provider of addresses; whether they
- * are the own one or on the blocklist is always included
+ * What Claude gets to see of it: counts, no log lines. Addresses are still in it, and the values
+ * of private fields as PrivateValue. Country and provider depend on the configuration; whether an
+ * address is the own one or on the blocklist is always included.
  */
-export function summaryForClaude(draft: Draft, withOrigins = false): unknown {
+export function summaryForClaude(draft: Draft, config: Config): unknown {
+  const withOrigins = config.origin.claude;
+  // By the name shown, so that a field private in one query is not told by another one.
+  const hidden = new Set(
+    config.queries
+      .flatMap((query) => query.private)
+      .flatMap((field) => config.queries.map((query) => fieldName(config, query, field))),
+  );
   const origins = (fields: ReportEntry['fields']) =>
     fields.flatMap(([name, value]): [string, string][] => {
+      if (hidden.has(name)) return [];
       const origin = originIn(draft, value);
       if (origin?.own) return [[`${name} (own)`, 'yes']];
       const text = origin && withOrigins && originText(origin, draft.language);
@@ -207,8 +224,10 @@ export function summaryForClaude(draft: Draft, withOrigins = false): unknown {
         ...(origin?.listed ? [[`${name} (blocklist)`, 'yes'] as [string, string]] : []),
       ];
     });
+  const shown = ([name, value]: [string, string]) =>
+    [name, hidden.has(name) ? new PrivateValue(value) : value] as const;
   const entry = ({ fields, count, isNew }: ReportEntry) => ({
-    ...Object.fromEntries([...fields, ...origins(fields)]),
+    ...Object.fromEntries([...fields.map(shown), ...origins(fields)]),
     lines: count,
     ...(isNew ? { new: true } : {}),
   });
@@ -347,6 +366,32 @@ export function alertMessage(config: Config, draft: Draft): Report {
   return report;
 }
 
+/** Puts what happened many times on top of the message about new values, or makes one of it. */
+export function withBursts(
+  config: Config,
+  created: number,
+  report: Report | undefined,
+  bursts: Notable[],
+): Report | undefined {
+  if (bursts.length === 0) return report;
+  const longest = Math.max(...bursts.map(({ within = 0 }) => within));
+  const window = { start: created - longest, end: created };
+  const base = report ?? alertMessage(config, draftReport(config, created, window, [], []));
+  return {
+    ...base,
+    window: { ...base.window, start: Math.min(base.window.start, window.start) },
+    status: worse(base.status, 'attention'),
+    headline: texts[base.language].burstHeadline(bursts.length),
+    alerts: [...bursts, ...base.alerts],
+  };
+}
+
+/** What a list of notable things is about, for its heading. */
+export function notableTitle(language: Language, heading: string, one: Notable): string {
+  const t = texts[language];
+  return `${one.within === undefined ? heading : t.manyWithin(one.within / 60)}: ${one.title}`;
+}
+
 /** Names an outage that is still going on. */
 export function outageText(config: Config, outage: Outage): string {
   const { language } = config.claude;
@@ -401,12 +446,12 @@ export function renderText(report: Report): string {
     return `${values} (${number(count)}×)`;
   };
   const notable = (heading: string, mark: string, list: Notable[]) => {
-    const titles = [...new Set(list.map(({ title }) => title))];
-    return titles.map((title) => {
-      const all = list.filter((one) => one.title === title);
-      const lines = all.slice(0, shownNotable).map((one) => `${mark} ${entry(one, title)}`);
+    const titleOf = (one: Notable) => notableTitle(report.language, heading, one);
+    return [...new Set(list.map(titleOf))].map((title) => {
+      const all = list.filter((one) => titleOf(one) === title);
+      const lines = all.slice(0, shownNotable).map((one) => `${mark} ${entry(one, one.title)}`);
       if (all.length > shownNotable) lines.push(`  ${t.more(number(all.length - shownNotable))}`);
-      return [`${heading}: ${title}`, ...lines].join('\n');
+      return [title, ...lines].join('\n');
     });
   };
 

@@ -24,6 +24,8 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
+# Their queries are the templates.
+COPY examples ./examples
 COPY --from=build /lists ./lists
 RUN ln -s /app/src/cli.ts /usr/local/bin/logbrief
 ENV NODE_ENV=production LOGBRIEF_CONFIG=/config/config.yaml LOGBRIEF_LISTS=/app/lists

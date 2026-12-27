@@ -14,7 +14,7 @@ import type { Loki, LokiGroups, LokiSeries } from '../src/loki.ts';
 
 export const temporary = () => mkdtempSync(join(tmpdir(), 'logbrief-test-'));
 
-export type FakeLoki = Loki & LokiSeries;
+export type FakeLoki = Loki & LokiSeries & LokiGroups;
 
 /** For tests in which the counts over the period do not matter. */
 export const noSeries: LokiSeries & LokiGroups = {

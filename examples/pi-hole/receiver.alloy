@@ -1,0 +1,28 @@
+// For the Alloy on the machine with Loki: add this to its config.alloy. It only takes logs.
+// Who can reach this port can deliver lines, but read nothing, unlike with the port of Loki.
+
+loki.source.api "pihole" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3501
+  }
+  use_incoming_timestamp = true
+  forward_to             = [loki.process.pihole.receiver]
+}
+
+loki.process "pihole" {
+  // Whatever the sender claims, its lines are those of Pi-hole.
+  stage.label_keep {
+    values = ["filename"]
+  }
+  stage.static_labels {
+    values = { job = "pihole" }
+  }
+  forward_to = [loki.write.pihole.receiver]
+}
+
+loki.write "pihole" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

@@ -50,3 +50,28 @@ SHALL be replaced in any case.
 
 - **WHEN** all addresses are replaced and one of them is on the list
 - **THEN** Claude gets the placeholder with the mark, but not the address
+
+### Requirement: Private fields
+
+Claude SHALL get only placeholders for the values of fields that a query names as `private`, and
+LogBrief SHALL put them back locally. This SHALL apply to fields of the same name in all queries.
+
+#### Scenario: A password in the field for the user name
+
+- **WHEN** somebody typed a password as user name and `user` is private
+- **THEN** the report has it, and Claude gets a placeholder
+
+#### Scenario: A faked placeholder
+
+- **WHEN** a value looks like such a placeholder
+- **THEN** no private value is put in its place
+
+### Requirement: Keeping a query from Claude
+
+LogBrief SHALL leave out the numbers and new values of a query from what Claude gets if
+`claude: false` is set on it. The report SHALL still have them.
+
+#### Scenario: Names of devices
+
+- **WHEN** a query with names of devices has `claude: false` and finds a new one
+- **THEN** the report has the device at the top, and Claude does not get its name

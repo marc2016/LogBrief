@@ -99,6 +99,19 @@ test('from the first run to a new opening', async () => {
   assert.equal(third.report.status, 'ok');
 });
 
+test('Claude does not get a query with claude: false', async () => {
+  const { claude, options, config } = setUp();
+  config.queries[0]!.claude = false;
+  await runOnce(options(start, lokiWith(['443'])));
+  const { report } = await runOnce(options(start + day, lokiWith(['443', '31337'])));
+  assert.equal(report.status, 'attention');
+  assert.deepEqual(report.alerts[0]!.fields, [['dpt', '31337']]);
+  assert.equal(report.sections.length, 2);
+  const calls = claude.calls();
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(({ input }) => input.includes('blocked') && !/31337|forwards/.test(input)));
+});
+
 test('the report has the origin of an address, and Claude only if wanted', async () => {
   for (const wanted of [false, true]) {
     const { directory, claude, options, config } = setUp(`origin: { claude: ${wanted} }`);
@@ -125,6 +138,24 @@ test('Claude learns that an address is on the blocklist, but not which one', asy
   const [call] = claude.calls();
   assert.match(call!.input, /"src \(blocklist\)": ?"yes"/);
   assert.ok(!call!.input.includes('203.0.113.7'));
+});
+
+test('Claude learns what got through from the blocklist, unless the query is not for it', async () => {
+  for (const visible of [true, false]) {
+    const { claude, options, config } = setUp('blocklist: {}');
+    placeBlocklist(config.storage.directory, '203.0.113.7');
+    const connections = { from: 'src', to: 'src', kind: 'reached' as const };
+    const queries = config.queries.map((one) =>
+      one.name === 'blocked' ? { ...one, connections, claude: visible } : one,
+    );
+    const { report } = await runOnce({
+      ...options(start, lokiWith(['443'])),
+      config: { ...config, queries },
+    });
+    assert.equal(report.gotThrough!.length, 1);
+    const { input } = claude.calls()[0]!;
+    assert.equal(/"reached_from_blocklist": ?\[\s*\{/.test(input), visible);
+  }
 });
 
 test('the own address is marked, and Claude knows it without seeing it', async (t) => {
