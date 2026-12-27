@@ -3,7 +3,7 @@
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
 import type { Config } from './config.ts';
-import type { Window } from './summary.ts';
+import type { Timeline, Window } from './summary.ts';
 import { type Language, type Status, texts } from './texts.ts';
 
 export interface ReportEntry {
@@ -29,6 +29,8 @@ export interface ReportSection {
   total: number;
   previousTotal?: number | undefined;
   known: number;
+  /** Missing in reports from before there were graphs, and if Loki could not count it. */
+  timeline?: Timeline | undefined;
   counts: ReportCount[];
 }
 
@@ -131,6 +133,7 @@ export function draftReport(
       total: result.total,
       previousTotal: result.previousTotal,
       known: result.known,
+      timeline: result.timeline,
       counts,
     });
   }
@@ -272,8 +275,14 @@ export function formatters(report: Pick<Report, 'language' | 'timezone'>) {
     hour: '2-digit',
     minute: '2-digit',
   });
+  const date = new Intl.DateTimeFormat(locale, {
+    timeZone: report.timezone,
+    day: '2-digit',
+    month: '2-digit',
+  });
   return {
     number: (value: number) => number.format(value),
+    date: (seconds: number) => date.format(seconds * 1_000),
     time: (seconds: number) => time.format(seconds * 1_000),
   };
 }

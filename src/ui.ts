@@ -249,3 +249,114 @@ export const bar = (share: number) =>
   >
     <rect class="fill-chart" width="${share.toFixed(1)}" height="10" />
   </svg>`;
+
+export interface Column {
+  name: string;
+  count: number;
+  /** Paler, so that the others stand out. */
+  pale?: boolean;
+}
+
+export interface Graph {
+  title: string;
+  columns: Column[];
+  /** Below the graph: at its start, in the middle and at its end, or only at two places. */
+  marks: { at: number; name: string }[];
+  /** There is room for at least so many columns; missing ones leave it empty at the start. */
+  places?: number;
+  number: (value: number) => string;
+  /** The words for the table with the same numbers. */
+  table: { show: string; name: string; count: string };
+}
+
+/** The next round number to end a scale with. */
+function roundUp(value: number): number {
+  const size = 10 ** Math.floor(Math.log10(value));
+  return [1, 1.5, 2, 3, 4, 5, 6, 8, 10].map((factor) => factor * size).find((one) => one >= value)!;
+}
+
+const plotTop = 22;
+const plotHeight = 96;
+
+/**
+ * Columns over time. Positions are percentages and heights pixels, so that it fits every width.
+ * The value of a column appears at the top right when it is pointed at or, on a phone, tapped.
+ */
+export function graph({ title, columns, marks, places = 0, number, table: words }: Graph): Html {
+  const highest = roundUp(Math.max(1, ...columns.map(({ count }) => count)));
+  const slots = Math.max(columns.length, places);
+  const slot = 100 / slots;
+  const percent = (value: number) => `${Number(value.toFixed(3))}%`;
+  const line = (y: number) =>
+    html`<line class="stroke-border" x1="0" x2="100%" y1="${y}" y2="${y}" />`;
+  const anchor = (at: number) => (at <= 0 ? 'start' : at >= 100 ? 'end' : 'middle');
+  return html`<div class="min-w-0 px-2">
+    <h3 class="text-sm font-medium">${title}</h3>
+    <svg class="mt-1 block w-full text-xs" height="${plotTop + plotHeight + 20}" aria-hidden="true">
+      <text class="fill-muted-foreground tabular-nums" y="14">${number(highest)}</text>
+      ${line(plotTop + 0.5)}${line(plotTop + plotHeight / 2 + 0.5)}
+      ${columns.map(({ name, count, pale }, i) => {
+        const x = (slots - columns.length + i) * slot;
+        const height = count > 0 ? Math.max(2, (count / highest) * plotHeight) : 0;
+        // The lower corners are round as well, but below the edge of the inner picture.
+        return html`<g class="group/column outline-none" tabindex="-1">
+          <svg y="${plotTop}" width="100%" height="${plotHeight}">
+            <rect
+              class="fill-transparent group-hover/column:fill-foreground/10 pointer-coarse:group-focus/column:fill-foreground/10"
+              x="${percent(x)}"
+              width="${percent(slot)}"
+              height="100%"
+            />
+            ${
+              height > 0 &&
+              html`<rect
+                class="${pale ? 'fill-chart/45' : 'fill-chart'}"
+                x="${percent(x + slot * 0.15)}"
+                y="${(plotHeight - height).toFixed(1)}"
+                width="${percent(slot * 0.7)}"
+                height="${(height + 4).toFixed(1)}"
+                rx="3"
+              />`
+            }
+          </svg>
+          <text
+            class="pointer-events-none fill-foreground font-medium tabular-nums opacity-0 group-hover/column:opacity-100 pointer-coarse:group-focus/column:opacity-100"
+            x="100%"
+            y="14"
+            text-anchor="end"
+          >
+            ${name}: ${number(count)}
+          </text>
+        </g>`;
+      })}
+      ${line(plotTop + plotHeight + 0.5)}
+      ${marks.map(
+        ({ at, name }) =>
+          html`<text
+            class="fill-muted-foreground tabular-nums"
+            x="${percent(at)}"
+            y="${plotTop + plotHeight + 16}"
+            text-anchor="${anchor(at)}"
+          >
+            ${name}
+          </text>`,
+      )}
+    </svg>
+    <details class="mt-1 text-sm">
+      <summary
+        class="w-fit cursor-pointer rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        ${words.show}<span class="sr-only">: ${title}</span>
+      </summary>
+      ${table(
+        html`${headCell(words.name)}${headCell(words.count, 'text-right')}`,
+        columns.map(
+          ({ name, count }) =>
+            html`<tr>
+              ${tableCell(name, 'tabular-nums')}${tableCell(number(count), 'text-right tabular-nums')}
+            </tr>`,
+        ),
+      )}
+    </details>
+  </div>`;
+}

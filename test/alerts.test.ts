@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { checkAlerts, createAlertWatch, type Sent } from '../src/alerts.ts';
 import { emptyState, remember, saveState, type State } from '../src/compare.ts';
 import { parseConfig, type Secrets } from '../src/config.ts';
-import { type Loki, LokiError } from '../src/loki.ts';
+import { LokiError } from '../src/loki.ts';
 import { loadAlerts, statePath } from '../src/storage.ts';
-import { temporary } from './helpers.ts';
+import { temporary, type FakeLoki, noSeries } from './helpers.ts';
 
 const morning = Date.UTC(2026, 0, 2, 7) / 1_000;
 const minute = 60;
@@ -25,7 +25,8 @@ ${more}`);
 /** A Loki with these port forwardings, each at one moment, that looks at the period. */
 function lokiWith(forwards: [port: string, time: number][]) {
   const asked: string[] = [];
-  const loki: Loki = {
+  const loki: FakeLoki = {
+    ...noSeries,
     query: async (logql, end) => {
       asked.push(logql);
       const start = end - Number(/\[(\d+)s\]/.exec(logql)![1]);

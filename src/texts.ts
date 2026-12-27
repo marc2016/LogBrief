@@ -7,6 +7,12 @@ export type Language = Config['claude']['language'];
 export type Status = 'ok' | 'unrated' | 'attention' | 'critical' | 'failed';
 export type Severity = 'info' | 'warning' | 'critical';
 
+function inUnit(seconds: number): [count: number, unit: 'minute' | 'hour' | 'day'] {
+  if (seconds % 86_400 === 0) return [seconds / 86_400, 'day'];
+  if (seconds % 3_600 === 0) return [seconds / 3_600, 'hour'];
+  return [seconds / 60, 'minute'];
+}
+
 const en = {
   status: {
     ok: 'All fine',
@@ -62,6 +68,13 @@ const en = {
     reportOf: (time: string) => `Report of ${time}`,
     count: 'Lines',
     showLines: 'Show lines',
+    overTime: 'Over time',
+    linesPer: (seconds: number) => {
+      const [count, unit] = inUnit(seconds);
+      return count === 1 ? `Lines per ${unit}` : `Lines per ${count} ${unit}s`;
+    },
+    earlier: 'Compared with earlier reports',
+    asTable: 'Show as a table',
     period: 'Period',
     hours: (count: number) => (count === 1 ? '1 hour' : `${count} hours`),
     days: (count: number) => `${count} days`,
@@ -253,6 +266,18 @@ const de: Texts = {
     reportOf: (time) => `Bericht vom ${time}`,
     count: 'Zeilen',
     showLines: 'Zeilen ansehen',
+    overTime: 'Im Verlauf',
+    linesPer: (seconds) => {
+      const [count, unit] = inUnit(seconds);
+      const [one, several] = {
+        minute: ['Minute', 'Minuten'],
+        hour: ['Stunde', 'Stunden'],
+        day: ['Tag', 'Tage'],
+      }[unit];
+      return count === 1 ? `Zeilen je ${one}` : `Zeilen je ${count} ${several}`;
+    },
+    earlier: 'Im Vergleich mit früheren Berichten',
+    asTable: 'Als Tabelle ansehen',
     period: 'Zeitraum',
     hours: (count) => (count === 1 ? '1 Stunde' : `${count} Stunden`),
     days: (count) => `${count} Tage`,
