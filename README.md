@@ -223,7 +223,8 @@ services:
 
 An own logo is the address of a PNG, JPEG, WebP, AVIF, GIF, ICO or SVG file of at most 1 MB, at home
 or on the internet. LogBrief downloads it once, keeps it in `/data/logos` and serves it itself. In
-the settings it says at once if that does not work, and saving there again renews the logo.
+the settings it says at once if that does not work, and saving there again renews the logo. The
+address of a file on GitHub works as it is in the browser (`github.com/…/blob/…`).
 
 All other logos are part of LogBrief, so nobody else learns which services you run. They come from
 [Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners, shown only to
