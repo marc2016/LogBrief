@@ -1,0 +1,3 @@
+- [x] 1.1 Dots around the home instead of lines
+- [x] 1.2 Numbers for the home network, the own country and unknown origins
+- [x] 1.3 Looked at in the browser, far away and close up, on a desktop and in the size of a phone

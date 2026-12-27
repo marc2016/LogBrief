@@ -1,10 +1,10 @@
 // The view "Globe": connections fly from their country to the own one.
 /* global d3 */
-import { FIREWALL, strongest } from './scene.js';
+import { FIREWALL, LAN, strongest } from './scene.js';
 
 const tilt = -28;
 
-export function createGlobe({ data, world, home, look, calm }) {
+export function createGlobe({ data, world, home, look, calm, countOf }) {
   const at = world.places[home];
   const projection = d3.geoOrthographic().clipAngle(90);
   const graticule = d3.geoGraticule10();
@@ -38,19 +38,21 @@ export function createGlobe({ data, world, home, look, calm }) {
     return { x: width / 2 + x, y: height / 2 + y, front };
   }
 
-  function position(link, t) {
-    const way = ways.get(link.country);
-    if (!way) return undefined;
-    const lane = data.services.indexOf(link.service) + 1;
-    if (link.country === home) {
-      // There is no way to draw within the own country, so these come in from all around.
+  function position(link, t, lane) {
+    if (link.country === LAN || link.country === home) {
       const centre = lift(at, 1);
-      if (!centre) return undefined;
-      const angle = lane * 1.1 + (link.kind === 'refused' ? 0.5 : 0);
-      const away = radius * 0.13 * (1 - t);
+      if (!centre?.front) return undefined;
+      // The home network circles around the home. From the own country, dots come in from close
+      // by; a line would seem to begin in another country.
+      const own = link.country === LAN;
+      const angle = own ? (t + lane) * 2 * Math.PI : lane * 2 * Math.PI;
+      const away = own ? 20 : 20 + 22 * (1 - t);
       return { x: centre.x + Math.cos(angle) * away, y: centre.y + Math.sin(angle) * away };
     }
-    const top = Math.min(0.45, way.distance * 0.32) * (1 + lane * 0.05);
+    const way = ways.get(link.country);
+    if (!way) return undefined;
+    const top =
+      Math.min(0.45, way.distance * 0.32) * (1 + (data.services.indexOf(link.service) + 1) * 0.05);
     return lift(way.along(t), 1 + Math.sin(Math.PI * t) * top);
   }
 
@@ -64,6 +66,20 @@ export function createGlobe({ data, world, home, look, calm }) {
     if (taken && !always) return;
     boxes.push(box);
     brush.text(text, x, y, { align: 'center', halo: true });
+  }
+
+  /** How many lines come from a place, as a text that can be picked. */
+  function counted(brush, code, x, y, align) {
+    const links = linksOf.get(code) ?? [];
+    const lines = d3.sum(links, countOf);
+    if (lines === 0) return undefined;
+    const text = `${look.country(code)}: ${look.number(lines)}`;
+    brush.g.globalAlpha = links.some((link) => link.lit) ? 1 : 0.35;
+    brush.text(text, x, y, { size: 12, weight: 500, align, halo: true });
+    brush.g.globalAlpha = 1;
+    const wide = brush.g.measureText(text).width;
+    const start = align === 'center' ? x - wide / 2 : x;
+    return { key: 'country', id: code, box: [start - 4, y - 9, start + wide + 4, y + 9] };
   }
 
   function drawLand(brush, path) {
@@ -101,7 +117,7 @@ export function createGlobe({ data, world, home, look, calm }) {
 
   function drawWays({ g, colours }) {
     for (const link of data.byCountry) {
-      if (link.weight < 0.01 || !ways.has(link.country)) continue;
+      if (link.weight < 0.01 || link.country === home || !ways.has(link.country)) continue;
       g.globalAlpha = link.lit ? 0.4 : 0.05;
       g.strokeStyle = colours[link.kind];
       g.lineWidth = 0.8 + link.weight * 4;
@@ -166,7 +182,7 @@ export function createGlobe({ data, world, home, look, calm }) {
       if (homeSeen)
         boxes.push(
           [centre.x - 16, centre.y - 16, centre.x + 16, centre.y + 16],
-          [centre.x - 52, centre.y + 15, centre.x + 52, centre.y + 35],
+          [centre.x - 75, centre.y + 15, centre.x + 75, centre.y + 71],
         );
       for (const code of placed) {
         const point = lift(world.places[code], 1);
@@ -183,9 +199,24 @@ export function createGlobe({ data, world, home, look, calm }) {
       }
       if (homeSeen) {
         brush.tile(FIREWALL, centre.x, centre.y, 26);
-        label(brush, boxes, look.home, centre.x, centre.y + 25, true);
+        label(brush, boxes, look.home, centre.x, centre.y + 30, true);
+        let y = centre.y + 47;
+        for (const code of [LAN, home]) {
+          const spot = counted(brush, code, centre.x, y, 'center');
+          if (!spot) continue;
+          spots.push(spot);
+          y += 17;
+        }
         if (linksOf.has(home))
           spots.push({ key: 'country', id: home, x: centre.x, y: centre.y, radius: 20 });
+      }
+      // What has no place on the globe, so that nothing seems to be missing.
+      let y = height - 18;
+      for (const code of data.countries.filter((one) => one !== LAN && !world.places[one])) {
+        const spot = counted(brush, code, 16, y, 'left');
+        if (!spot) continue;
+        spots.push(spot);
+        y -= 18;
       }
       return spots;
     },

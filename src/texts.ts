@@ -99,7 +99,7 @@ const en = {
     views: { globe: 'Globe', flow: 'Flow', net: 'Net' },
     hints: {
       globe:
-        'Drag to turn the globe, tap a country to pick it. The dots fly from where they come to your home. Connections from the home network only show in Flow and Net.',
+        'Drag to turn the globe, tap a country to pick it. The dots fly from where they come to your home. Those from the home network circle around it.',
       flow: 'Origins on the left, services on the right. What the firewall blocks ends in the middle. Small numbers are drawn wider than they are, so that they can be seen.',
       net: 'Each circle is an address and can be moved. Whoever tries many services stands out by many red lines. The most frequent addresses are shown.',
     },
@@ -379,7 +379,7 @@ const de: Texts = {
     views: { globe: 'Globus', flow: 'Fluss', net: 'Netz' },
     hints: {
       globe:
-        'Ziehen dreht die Kugel, ein Tipp auf ein Land wählt es aus. Die Punkte fliegen vom Herkunftsland zu dir nach Hause. Zugriffe aus dem Heimnetz zeigen nur Fluss und Netz.',
+        'Ziehen dreht die Kugel, ein Tipp auf ein Land wählt es aus. Die Punkte fliegen vom Herkunftsland zu dir nach Hause. Was aus dem Heimnetz kommt, kreist darum.',
       flow: 'Links die Herkunft, rechts die Dienste. Was die Firewall blockt, endet in der Mitte. Kleine Mengen sind breiter gezeichnet, als sie sind, damit man sie sieht.',
       net: 'Jeder Kreis ist eine Adresse und lässt sich verschieben. Wer viele Dienste durchprobiert, fällt durch viele rote Linien auf. Zu sehen sind die häufigsten Adressen.',
     },
