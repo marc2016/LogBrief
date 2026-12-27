@@ -77,6 +77,10 @@ const count = z.strictObject({
   title: text.optional(),
   top: z.int().min(1).max(50).default(10),
   new: z.enum(['mark', 'alert', 'ignore']).default('mark'),
+  // Which of the fields tell whether it is new, if not all; the others are only shown.
+  new_by: z.array(field).min(1).optional(),
+  // Instead of compare.remember_days.
+  remember_days: z.int().min(0).max(3_650).optional(),
 });
 
 /** What the lines of a query say about connections, for the map. */
@@ -104,6 +108,8 @@ const query = z.strictObject({
     .optional(),
   labels: z.array(field).default([]),
   count: z.array(count).default([]),
+  // Whether Claude gets the numbers of this query.
+  claude: z.boolean().default(true),
   connections: z.union([connections, z.literal(false)]).optional(),
 });
 
@@ -275,6 +281,10 @@ const schema = z
               `"${name}" is no field of this query (it has ${fields.join(', ') || 'none'}); ` +
                 'read it under parse, or name it under labels if Loki already has it',
             );
+        });
+        one.new_by?.forEach((name, b) => {
+          if (!one.by.includes(name))
+            problem(['queries', q, 'count', c, 'new_by', b], `"${name}" is not one of by`);
         });
         const grouping = one.by.join(',');
         if (new Set(one.by).size < one.by.length || groupings.has(grouping))

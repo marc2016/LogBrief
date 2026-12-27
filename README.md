@@ -128,7 +128,8 @@ report at once.
 
 `new: alert` on a count is what puts new values at the very top and sends them
 within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
-first daily report to compare with. That is decided by comparing
+first daily report to compare with. With `new_by`, only some of the fields decide what is new, and
+`remember_days` on a count remembers its values for longer. That is decided by comparing
 the numbers, not by Claude.
 
 Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both

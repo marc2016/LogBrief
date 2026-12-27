@@ -18,6 +18,10 @@ export interface Entry {
 
 export interface CountResult {
   by: string[];
+  /** The fields that tell whether an entry is new, if not all. */
+  newBy?: string[] | undefined;
+  /** For how many days its values are remembered, if not as long as those of the others. */
+  rememberDays?: number | undefined;
   /** Highest count first. */
   entries: Entry[];
   /** Lines that have none of the fields. */
@@ -109,6 +113,8 @@ export async function runQuery(
     const entries = all.filter(({ values }) => values.some((value) => value !== ''));
     counts.push({
       by: count.by,
+      ...(count.new_by && { newBy: count.new_by }),
+      ...(count.remember_days !== undefined && { rememberDays: count.remember_days }),
       entries,
       without: all.reduce((sum, one) => sum + (entries.includes(one) ? 0 : one.count), 0),
       truncated: samples.length >= maxSeries,
