@@ -53,6 +53,7 @@ const en = {
   unreadableSince: (time: string) => `This has been so since about ${time}.`,
   backHeadline: 'Logs arrive again',
   back: (time: string) => `They had been missing since about ${time}.`,
+  ownAddress: 'own address',
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
   web: {
@@ -218,6 +219,11 @@ const en = {
       'privacy.keep': ['Never hide', 'One address or network in each line'],
       'origin.enabled': ['Show country and provider next to public addresses'],
       'origin.claude': ['Tell Claude country and provider, without the address'],
+      'own.detect': ['Find and mark the own public address', 'Asks api.ipify.org once an hour'],
+      'own.addresses': [
+        'More own addresses',
+        'One address or network in each line, such as the own IPv6 network',
+      ],
       queries: ['Queries', 'As under queries in config.yaml'],
       field_names: ['Names of the fields in the report', 'One in each line, such as src: Source'],
       'source.url': ['Address', 'Such as http://loki:3100'],
@@ -301,6 +307,7 @@ const de: Texts = {
   unreadableSince: (time) => `Das ist seit etwa ${time} so.`,
   backHeadline: 'Es kommen wieder Logs an',
   back: (time) => `Sie haben seit etwa ${time} gefehlt.`,
+  ownAddress: 'eigene Adresse',
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
   web: {
@@ -468,6 +475,14 @@ const de: Texts = {
       'privacy.keep': ['Nie verbergen', 'Eine Adresse oder ein Netz je Zeile'],
       'origin.enabled': ['Land und Anbieter neben öffentlichen Adressen zeigen'],
       'origin.claude': ['Claude Land und Anbieter nennen, ohne die Adresse'],
+      'own.detect': [
+        'Eigene öffentliche Adresse herausfinden und kennzeichnen',
+        'Fragt einmal je Stunde api.ipify.org',
+      ],
+      'own.addresses': [
+        'Weitere eigene Adressen',
+        'Eine Adresse oder ein Netz je Zeile, zum Beispiel das eigene IPv6-Netz',
+      ],
       queries: ['Abfragen', 'Wie unter queries in der config.yaml'],
       field_names: ['Namen der Felder im Bericht', 'Einer je Zeile, zum Beispiel src: Quelle'],
       'source.url': ['Adresse', 'Zum Beispiel http://loki:3100'],

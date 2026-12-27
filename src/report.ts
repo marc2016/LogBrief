@@ -173,8 +173,11 @@ export function originsOf(
 export function summaryForClaude(draft: Draft, withOrigins = false): unknown {
   const origins = (fields: ReportEntry['fields']) =>
     fields.flatMap(([name, value]): [string, string][] => {
-      const origin = withOrigins && originIn(draft, value);
-      return origin ? [[`${name} (origin)`, originText(origin, draft.language)]] : [];
+      const origin = originIn(draft, value);
+      if (origin?.own) return [[`${name} (own)`, 'yes']];
+      return origin && withOrigins
+        ? [[`${name} (origin)`, originText(origin, draft.language)]]
+        : [];
     });
   const entry = ({ fields, count, isNew }: ReportEntry) => ({
     ...Object.fromEntries([...fields, ...origins(fields)]),

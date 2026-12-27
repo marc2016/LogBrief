@@ -219,7 +219,9 @@ export function mapData(
         return service ? [[one, service]] : [];
       }),
     ),
-    connections,
+    connections: connections.map(({ own, ...one }) =>
+      own ? { ...one, provider: t.ownAddress } : one,
+    ),
     problems: failures.map(({ query, reason }) => t.queryFailed(query.title ?? query.name, reason)),
     words: {
       kinds,

@@ -13,9 +13,11 @@ export type ConnectionKind = Connections['kind'];
 export interface Connection {
   /** Empty for all those that are too many to be named. */
   from: string;
-  /** ISO 3166, "LAN" for an internal address, or empty if it is not known. */
+  /** ISO 3166, "LAN" for an internal or the own address, or empty if it is not known. */
   country: string;
   provider: string;
+  /** It is the public address of the own connection. */
+  own?: true;
   /** Empty for what the firewall blocked. */
   to: string;
   kind: ConnectionKind;
@@ -131,12 +133,13 @@ export async function readConnections(
       return counted.map((one) => {
         const address = isIP(one.from) !== 0 && !one.from.includes('%');
         const internal = address && isInternal(one.from);
-        const { country = '', provider = '' } = findOrigin(one.from) ?? {};
+        const { country = '', provider = '', own } = findOrigin(one.from) ?? {};
         return {
           ...one,
           kind: connections.kind,
-          country: internal ? 'LAN' : country,
+          country: internal || own ? 'LAN' : country,
           provider,
+          ...(own && { own }),
         };
       });
     } catch (error) {

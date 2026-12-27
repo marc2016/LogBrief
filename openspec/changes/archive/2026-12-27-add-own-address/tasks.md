@@ -1,0 +1,5 @@
+- [x] 1.1 Find out and remember the own address, with tests
+- [x] 1.2 Settings in the file and in the web interface
+- [x] 2.1 The mark in reports and messages, and for Claude
+- [x] 2.2 The mark in the web interface
+- [x] 2.3 README
