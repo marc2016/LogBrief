@@ -192,7 +192,7 @@ test('logs are shown with their fields, and the search cannot leave its quotes',
   const search = new URLSearchParams({ query: 'blocked', hours: '6', text: 'a`} | b "c' });
   const { body } = await get(`/logs?${search}`);
   assert.match(body, /<th[^>]*>\s*Quelle\s*<\/th>/);
-  assert.match(body, /<td[^>]*whitespace-nowrap[^>]*><a[^>]*>203\.0\.113\.7<\/a><\/td>/);
+  assert.match(body, /<td[^>]*whitespace-nowrap[^>]*><a[^>]*>203\.0\.113\.7<\/a\s*><\/td>/);
   assert.ok(!body.includes(evil));
   assert.deepEqual(asked, [
     [
