@@ -120,6 +120,7 @@ report at once.
 | `services`    | The service behind a domain, where it is not recognised                               |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list  |
 | `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
+| `own`         | Finding and marking your own public address (`detect`), further ones (`addresses`)    |
 | `claude`      | Model, language of the report (`de`, `en`) and hints about your network               |
 | `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                       |
 | `web`         | The web interface                                                                     |
@@ -144,6 +145,22 @@ which addresses you look up. The lists come from
 The country is an estimate, and with a VPN it is that of the VPN. Claude gets neither, unless you
 set `origin.claude: true`; the address itself stays hidden then as well.
 `origin.enabled: false` turns all of it off.
+
+### Your own address
+
+Devices at home that open a service by its public name turn up in the logs with the public address
+of your own connection. The report and the web interface show `eigene Adresse` or `own address`
+next to it. Claude is told as well which placeholder stands for it, but not the address.
+
+To find it out, LogBrief asks [api.ipify.org](https://www.ipify.org) at the start, once an hour and
+with each report. That service learns your address, but nothing from your logs; it states that it
+logs no visitors. If your provider changes the address, the earlier one stays marked in the logs of
+its time. The addresses are kept in `/data/own-addresses.json`.
+
+- LogBrief has to go online through the same connection. Behind a VPN it finds the address of the VPN.
+- Only IPv4 is found. With IPv6 each device has its own address, so enter your network under
+  `own.addresses`, for example `2001:db8:1::/56`.
+- `own.detect: false` turns the question off. Addresses under `own.addresses` are still marked.
 
 ## Web interface
 
@@ -211,8 +228,9 @@ files and applies at once.
   runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
   cannot open connections. If you want to enforce it, allow the container only Loki, your
-  delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, and for country and
-  provider `github.com` and `release-assets.githubusercontent.com` in your firewall.
+  delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, for your
+  own address `api.ipify.org`, and for country and provider `github.com` and
+  `release-assets.githubusercontent.com` in your firewall.
 - Only IP addresses are replaced. Host and user names go to Claude if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.

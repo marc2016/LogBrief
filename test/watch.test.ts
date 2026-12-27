@@ -25,6 +25,7 @@ function setUp() {
   const sent = join(directory, 'sent');
   const data = join(directory, 'data');
   const config = parseConfig(`
+own: { detect: false }
 source: { url: 'http://loki:3100', heartbeat: '{job="fw"}' }
 queries: [{ name: all, logql: '{job="fw"}' }]
 watch: { silence: 1h }

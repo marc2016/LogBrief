@@ -63,6 +63,8 @@ async function open(
     runs?: Runs;
     alerts?: AlertState['alerts'];
     lists?: boolean;
+    /** Own addresses and when they were last seen. */
+    own?: Record<string, number>;
   } = {},
 ) {
   const directory = temporary();
@@ -82,6 +84,11 @@ web: {}
 `,
   );
   if (options.lists) placeLists(directory);
+  if (options.own)
+    writeFileSync(
+      join(directory, 'own-addresses.json'),
+      JSON.stringify({ version: 1, addresses: options.own }),
+    );
   const env = { ANTHROPIC_API_KEY: 'k', WEB_PASSWORD: options.password };
   const settings = new Settings(path, env);
   for (const one of options.reports ?? []) saveReport(directory, one);
@@ -437,4 +444,24 @@ test('services have their name and logo, and the logo comes from here', async (c
 test('a report without services has no pictures', async (context) => {
   const get = await open(context, { reports: [visits('shop.example.org')] });
   assert.doesNotMatch((await get('/')).body, /<img|rounded-lg border bg-muted font-semibold/);
+});
+
+test('the own address is marked, as far as it was the own one at the time', async (context) => {
+  const one = report();
+  one.sections[0]!.counts[0]!.entries = ['203.0.113.7', '203.0.113.20'].map((address) => ({
+    fields: [['Quelle', address]],
+    count: 3,
+    isNew: false,
+  }));
+  const get = await open(context, {
+    lists: true,
+    own: { '203.0.113.7': created - 3_600, '203.0.113.20': created - 30 * 86_400 },
+    reports: [one],
+    lines: async () => [{ time: created, labels: { src: '203.0.113.7' }, text: 'x' }],
+  });
+  for (const path of ['/', '/logs']) {
+    const { body } = await get(path);
+    assert.equal(body.match(/eigene Adresse/g)?.length, 1, path);
+    assert.ok(!body.includes('Niederlande'), path);
+  }
 });

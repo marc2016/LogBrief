@@ -171,6 +171,15 @@ const schema = z
         claude: z.boolean().default(false),
       })
       .prefault({}),
+    // The public address of the own connection, which is marked as such.
+    own: z
+      .strictObject({
+        // Whether an online service is asked for it.
+        detect: z.boolean().default(true),
+        // Further ones, such as the own IPv6 network.
+        addresses: z.array(network).default([]),
+      })
+      .prefault({}),
     claude: z
       .strictObject({
         enabled: z.boolean().default(true),

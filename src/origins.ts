@@ -6,12 +6,14 @@ import { join } from 'node:path';
 import { Reader, type Response } from 'mmdb-lib';
 import { clean } from './clean.ts';
 import { isInternal } from './privacy.ts';
-import type { Language } from './texts.ts';
+import { type Language, texts } from './texts.ts';
 
 export interface Origin {
   /** ISO 3166, such as DE. */
   country?: string | undefined;
   provider?: string | undefined;
+  /** It is the address of the own connection; the rest is not needed then. */
+  own?: boolean | undefined;
 }
 
 export type FindOrigin = (address: string) => Origin | undefined;
@@ -124,8 +126,9 @@ export function originsIn(directory: string): FindOrigin {
   };
 }
 
-/** For example "Deutschland, Deutsche Telekom AG". */
-export function originText({ country, provider }: Origin, language: Language): string {
+/** For example "Deutschland, Deutsche Telekom AG", or "eigene Adresse". */
+export function originText({ country, provider, own }: Origin, language: Language): string {
+  if (own) return texts[language].ownAddress;
   const name = country && new Intl.DisplayNames(language, { type: 'region' }).of(country);
   return [name, provider].filter(Boolean).join(', ');
 }
