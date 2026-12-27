@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/logo-dark.svg">
+  <img src=".github/logo-light.svg" alt="" width="96">
+</picture>
+
 # LogBrief
 
 A short report on your logs, every morning. LogBrief has Loki count what happened, compares
