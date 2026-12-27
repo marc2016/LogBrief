@@ -1,0 +1,4 @@
+- [x] 1.1 Recognise services and bring the logos, with tests
+- [x] 1.2 Setting in the file and page in the web interface
+- [x] 2.1 Name and logo in reports and logs
+- [x] 2.2 README and licences

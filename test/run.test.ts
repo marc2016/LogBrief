@@ -57,6 +57,7 @@ queries:
   - { name: blocked, logql: '{job="fw"} |= "DROP"', labels: [src], count: [{ by: [src] }] }
 storage: { directory: ${join(directory, 'data')} }
 ${more.includes('origin:') ? '' : 'origin: { enabled: false }'}
+${more.includes('own:') ? '' : 'own: { detect: false }'}
 delivery: { file: { directory: ${join(directory, 'sent')} } }
 ${more}`);
   const claude = fakeClaude(answered(fine));
@@ -108,6 +109,17 @@ test('the report has the origin of an address, and Claude only if wanted', async
     assert.equal(call!.input.includes('Netherlands'), wanted);
     assert.ok(!call!.input.includes('203.0.113.7'));
   }
+});
+
+test('the own address is marked, and Claude knows it without seeing it', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('203.0.113.7'));
+  const { directory, claude, options } = setUp('own: { detect: true }');
+  await runOnce(options(start, lokiWith(['443'])));
+  const text = readFileSync(join(directory, 'sent', '2026-01-02_0600.txt'), 'utf8');
+  assert.match(text, /- 203\.0\.113\.7 \[own address\] \(5×\)/);
+  const [call] = claude.calls();
+  assert.match(call!.input, /"src \(own\)": ?"yes"/);
+  assert.ok(!call!.input.includes('203.0.113.7'));
 });
 
 test('what could not be sent is new again in the next run', async () => {

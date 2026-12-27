@@ -16,6 +16,7 @@ const day = 24 * hour;
 
 const configWith = (more = '') =>
   parseConfig(`
+own: { detect: false }
 source: { url: 'http://loki:3100' }
 queries:
   - { name: forwards, logql: '{job="fw"} |= "FORWARDFW"', labels: [dpt, src], count: [{ by: [src] }, { by: [dpt], new: alert }] }

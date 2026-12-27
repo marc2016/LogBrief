@@ -67,6 +67,14 @@ known:
       client: [192.168.1.10, 192.168.5.0/24]
     # queries: [errors]      # only for these queries
 
+# The web interface recognises well-known services by their domain, such as
+# nextcloud.example.org, and shows name and logo. Here, others can be named or corrected.
+services:
+  # cloud.example.org: Nextcloud
+  # photos.example.org: Our photos   # any name; without a logo it gets its first letter
+  # 192.168.1.10:8123: Home Assistant
+  # www.example.org: '-'             # no service
+
 privacy:
   # Which IP addresses Claude does not get to see: all, public, private, none or a list
   # of networks. They are put back in the finished report.
@@ -78,6 +86,11 @@ privacy:
 origin:
   enabled: true
   claude: false # true: Claude gets them too, even if it does not get to see the address
+
+# Marks the public address of your own connection. Once an hour LogBrief asks api.ipify.org for it.
+own:
+  detect: true
+  # addresses: [2001:db8:1::/56] # further ones, such as your IPv6 network
 
 claude:
   model: sonnet

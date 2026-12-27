@@ -148,6 +148,11 @@ const schema = z
         }),
       )
       .default([]),
+    // The services behind domains, such as cloud.example.org: Nextcloud. "-" stands for none.
+    services: z
+      .record(text, text.pipe(z.string().max(60)))
+      .nullish()
+      .transform((services) => services ?? {}),
     privacy: z
       .strictObject({
         replace: z
@@ -164,6 +169,15 @@ const schema = z
         enabled: z.boolean().default(true),
         // Whether Claude gets them, also for addresses that it does not get to see.
         claude: z.boolean().default(false),
+      })
+      .prefault({}),
+    // The public address of the own connection, which is marked as such.
+    own: z
+      .strictObject({
+        // Whether an online service is asked for it.
+        detect: z.boolean().default(true),
+        // Further ones, such as the own IPv6 network.
+        addresses: z.array(network).default([]),
       })
       .prefault({}),
     claude: z
