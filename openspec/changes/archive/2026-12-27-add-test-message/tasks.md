@@ -1,0 +1,3 @@
+- [x] 1.1 Test message through the normal sending code
+- [x] 1.2 Button and result on the page, with tests
+- [x] 2.1 README

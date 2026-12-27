@@ -1,5 +1,5 @@
 // A small web interface: the last report, older ones, the logs and the settings. It changes
-// nothing but the settings, and starts reports. Everything from logs is escaped, and the pages
+// nothing but the settings, starts reports and sends test messages. Everything from logs is escaped, and the pages
 // allow no scripts, except for the map, which allows only those of LogBrief.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -725,7 +725,11 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       else {
         const result = await settingsPages.take(address, form);
         if ('content' in result)
-          return send(422, 'text/html', page(result.title, '/settings', result.content).text);
+          return send(
+            result.status ?? 422,
+            'text/html',
+            page(result.title, '/settings', result.content).text,
+          );
         location = result.location;
       }
       response.writeHead(303, { location });

@@ -4,7 +4,15 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { fetchLogo, hasLogo, logoName, pictureType, readLogo, updateLogos } from '../src/logos.ts';
+import {
+  fetchLogo,
+  fileAddress,
+  hasLogo,
+  logoName,
+  pictureType,
+  readLogo,
+  updateLogos,
+} from '../src/logos.ts';
 import { servicesIn } from '../src/services.ts';
 import { pictures, temporary } from './helpers.ts';
 
@@ -25,6 +33,24 @@ test('pictures are known by their content', () => {
   assert.equal(pictureType(Buffer.from(`<?xml version="1.0"?>\n${pictures.svg}`)), 'image/svg+xml');
   for (const text of ['', 'text', '<!DOCTYPE html><html><svg></svg></html>', '<!-- --><p>'])
     assert.equal(pictureType(Buffer.from(text)), undefined, text);
+});
+
+test('the page of a file on GitHub leads to the file', () => {
+  const file = 'https://raw.githubusercontent.com/some/icons/main/svg/my%20tv.svg';
+  for (const url of [
+    'https://github.com/some/icons/blob/main/svg/my%20tv.svg',
+    'https://www.github.com/some/icons/blob/main/svg/my%20tv.svg?raw=true#top',
+    'https://github.com/some/icons/raw/main/svg/my%20tv.svg',
+    file,
+  ])
+    assert.equal(fileAddress(url), file, url);
+  for (const url of [
+    'https://github.com/some.png',
+    'https://github.com/some/icons',
+    'https://example.org/some/icons/blob/main/tv.svg',
+    'https://github.com.example.org/some/icons/blob/main/tv.svg',
+  ])
+    assert.equal(fileAddress(url), url);
 });
 
 test('only pictures of a sensible size are kept', async (context) => {
