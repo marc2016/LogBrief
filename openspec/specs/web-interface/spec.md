@@ -123,6 +123,32 @@ something. The port, the data directory and delivery to files SHALL stay in the 
 - **WHEN** somebody resets a topic
 - **THEN** its settings and credentials are those of the files again
 
+### Requirement: Testing a way of delivery
+
+The settings SHALL offer a button for each way of delivery that saves the page and sends a test
+message on that way only. The page SHALL then say whether the service took it, or the reason why
+not, without any credential.
+
+#### Scenario: The credentials are right
+
+- **WHEN** somebody enters the token and the user key of Pushover and presses the button
+- **THEN** both are saved, a message named as a test is sent and the page says so
+
+#### Scenario: Pushover refuses the token
+
+- **WHEN** Pushover answers that the token is invalid
+- **THEN** the page says that it was saved but not sent, and names the reason of Pushover
+
+#### Scenario: Something is missing
+
+- **WHEN** the button is pressed while a credential is missing
+- **THEN** nothing is sent and the page says what is missing
+
+#### Scenario: Saving with the return key
+
+- **WHEN** somebody presses the return key in a field
+- **THEN** the page is saved and no test message is sent
+
 ### Requirement: Settings need a password
 
 Without a password for the web interface, its settings pages SHALL neither show nor change
@@ -190,3 +216,20 @@ Every number of a graph SHALL also be available as text.
 
 - **WHEN** somebody unfolds the numbers below a graph
 - **THEN** a table lists the time and count of each column
+
+### Requirement: Logo
+
+The web interface SHALL show the logo of LogBrief in the header of every page, as the icon of the
+browser tab and on the home screen of a phone, and on the map in place of the home. It SHALL be
+recognisable in light and dark. The icons SHALL be sent without the password, as browsers may ask
+for them without it.
+
+#### Scenario: On the home screen
+
+- **WHEN** somebody adds LogBrief to the home screen of a phone
+- **THEN** its logo and its name stand there
+
+#### Scenario: Without the password
+
+- **WHEN** a password is set and a browser asks for the icon without it
+- **THEN** it gets the icon, but nothing else

@@ -230,6 +230,21 @@ test('with a password nothing is shown without it', async (context) => {
   assert.equal((await get('/', login('anyone:pass:wörd'))).status, 200);
 });
 
+test('the icons are there without the password, and the page names them', async (context) => {
+  const get = await open(context, { password: 'open sesame' });
+  const authorization = `Basic ${Buffer.from(':open sesame').toString('base64')}`;
+  const { body } = await get('/', { headers: { authorization } });
+  for (const [path, type] of [
+    ['/icon.svg', 'image/svg+xml'],
+    ['/apple-touch-icon.png', 'image/png'],
+  ] as const) {
+    assert.ok(body.includes(`href="${path}"`));
+    const icon = await get(path);
+    assert.equal(icon.status, 200);
+    assert.equal(icon.headers.get('content-type'), type);
+  }
+});
+
 const post = (token: string): RequestInit => ({
   method: 'POST',
   body: new URLSearchParams({ token }),
