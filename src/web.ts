@@ -1,6 +1,6 @@
 // A small web interface: the last report, older ones, the logs and the settings. It changes
 // nothing but the settings, and starts reports. Everything from logs is escaped, and the pages
-// allow no scripts at all.
+// allow no scripts, except for the map, which allows only those of LogBrief.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
@@ -12,8 +12,10 @@ import {
 } from 'node:http';
 import { clean } from './clean.ts';
 import { queryFields } from './config.ts';
+import { connectionsOf, readConnections } from './connections.ts';
 import { Html, html } from './html.ts';
-import type { Loki, LokiLines, LokiSeries } from './loki.ts';
+import type { Loki, LokiGroups, LokiLines, LokiSeries } from './loki.ts';
+import { mapData, mapFiles, mapPolicy, mapView } from './map-page.ts';
 import { type FindOrigin, originText } from './origins.ts';
 import { originsSince } from './own.ts';
 import {
@@ -51,7 +53,7 @@ import * as ui from './ui.ts';
 
 export interface WebOptions {
   settings: Settings;
-  loki: Loki & LokiLines & LokiSeries;
+  loki: Loki & LokiGroups & LokiLines & LokiSeries;
   /** Without it there is no button to start a report. */
   runs?: Pick<Runs, 'busy' | 'request'>;
   now?: () => number;
@@ -65,6 +67,10 @@ const fewestDays = 3;
 
 /** How often the page looks whether the report is ready, in seconds. */
 const reloadAfter = 5;
+
+const policy =
+  "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; " +
+  "base-uri 'none'; frame-ancestors 'none'";
 
 class NotFound extends Error {}
 
@@ -119,10 +125,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
                 <span
                   class="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"
                   >${ui.icon('shield-check')}</span
-                >LogBrief</span
+                ><span class="max-sm:sr-only">LogBrief</span></span
               >
               <nav class="flex items-center gap-1">
-                ${link('/', w.current)}${link('/reports', w.reports)}${link('/logs', w.logs)}
+                ${link('/', w.current)}${link('/reports', w.reports)}${link('/map', t.map.name)}${link('/logs', w.logs)}
                 ${ui.navLink(
                   '/settings',
                   html`${ui.icon('settings')}<span class="sr-only">${t.settings.title}</span>`,
@@ -611,11 +617,41 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const settingsPage = settingsPages.show(path, url.searchParams.has('saved'));
     if (settingsPage) return page(settingsPage.title, '/settings', settingsPage.content);
     if (path === '/reports') return page(w.reports, path, reports());
+    if (path === '/map') {
+      const hasQueries = config.queries.some((query) => connectionsOf(query) !== undefined);
+      return page(t.map.name, path, mapView(language, hasQueries));
+    }
     if (path === '/logs') return page(w.logs, path, await logs(url.searchParams));
     const name = /^\/reports\/([\d_-]+)$/.exec(path)?.[1];
     const report = name && readReport(directory, name);
     if (!report) throw new NotFound();
     return page(w.reportOf(time(report.created)), '/reports', reportView(report));
+  }
+
+  let kept: { time: number; data: Promise<string> } | undefined;
+  /** The data of the map. Several looks within a minute ask Loki only once. */
+  function connections(): Promise<string> {
+    const now = clock();
+    if (!kept || now - kept.time >= 60 || now < kept.time) {
+      const findOrigin = originsSince(config, now - 86_400);
+      const data = readConnections(loki, config, now, findOrigin).then((found) => {
+        if (found.failures.length > 0) kept = undefined;
+        return mapData(found, {
+          language,
+          timezone: config.schedule.timezone,
+          serviceOf: findService,
+          time: (seconds) =>
+            new Date(seconds * 1_000).toLocaleTimeString(language === 'de' ? 'de-DE' : 'en-GB', {
+              timeZone: config.schedule.timezone,
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+        });
+      });
+      data.catch(() => (kept = undefined));
+      kept = { time: now, data };
+    }
+    return kept.data;
   }
 
   const digest = (text: string) => createHash('sha256').update(text).digest();
@@ -630,11 +666,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    response.setHeader(
-      'content-security-policy',
-      "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; " +
-        "base-uri 'none'; frame-ancestors 'none'",
-    );
+    response.setHeader('content-security-policy', policy);
     response.setHeader('x-content-type-options', 'nosniff');
     response.setHeader('referrer-policy', 'no-referrer');
     response.setHeader('cache-control', 'no-store');
@@ -675,6 +707,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const target = `http://logbrief${request.url?.startsWith('/') ? request.url : '/'}`;
     const url = URL.canParse(target) ? new URL(target) : undefined;
     if (url?.pathname === '/style.css') return send(200, 'text/css', css);
+    const file = mapFiles.get(url?.pathname ?? '');
+    if (file) return send(200, file.type, file.body);
+    if (url?.pathname === '/map.json') return send(200, 'application/json', await connections());
+    if (url?.pathname === '/map') response.setHeader('content-security-policy', mapPolicy + policy);
     const picture = logoPicture(/^\/logos\/([a-z0-9]+)\.svg$/.exec(url?.pathname ?? '')?.[1] ?? '');
     if (picture) {
       response.setHeader('cache-control', 'private, max-age=86400');

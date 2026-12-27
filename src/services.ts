@@ -210,7 +210,8 @@ export function logoPicture(name: string): string | undefined {
   if (!logo) return undefined;
   const shape = brightness(logo.color) > 0.45 ? '#111' : '#fff';
   return (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+    // Without a size, some browsers do not draw it on a canvas.
+    '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24">' +
     `<rect width="24" height="24" rx="5.5" fill="#${logo.color}"/>` +
     `<path transform="translate(4.2 4.2) scale(.65)" fill="${shape}" d="${logo.path}"/></svg>`
   );

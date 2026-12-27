@@ -77,6 +77,14 @@ const count = z.strictObject({
   new: z.enum(['mark', 'alert', 'ignore']).default('mark'),
 });
 
+/** What the lines of a query say about connections, for the map. */
+const connections = z.strictObject({
+  from: field,
+  /** The service. Not needed for what a firewall blocks. */
+  to: field.optional(),
+  kind: z.enum(['reached', 'refused', 'blocked']),
+});
+
 const query = z.strictObject({
   name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, 'must be lower case letters, digits, - and _'),
   title: text.optional(),
@@ -94,6 +102,7 @@ const query = z.strictObject({
     .optional(),
   labels: z.array(field).default([]),
   count: z.array(count).default([]),
+  connections: z.union([connections, z.literal(false)]).optional(),
 });
 
 const matchValue = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1));
@@ -254,6 +263,14 @@ const schema = z
           problem(['queries', q, 'count', c, 'by'], `counts "${grouping}" twice`);
         groupings.add(grouping);
       });
+      if (entry.connections) {
+        const { from, to, kind } = entry.connections;
+        for (const [key, name] of Object.entries({ from, to }))
+          if (name !== undefined && !fields.includes(name))
+            problem(['queries', q, 'connections', key], `"${name}" is no field of this query`);
+        if (to === undefined && kind !== 'blocked')
+          problem(['queries', q, 'connections', 'to'], 'is missing');
+      }
     });
     config.known.forEach((entry, k) => {
       entry.queries?.forEach((name, n) => {
@@ -273,6 +290,7 @@ const schema = z
 export type Config = z.output<typeof schema>;
 export type Query = Config['queries'][number];
 export type Count = Query['count'][number];
+export type Connections = z.output<typeof connections>;
 export type Known = Config['known'][number];
 
 /** The fields that a query can count by. */
