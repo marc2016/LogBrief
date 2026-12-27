@@ -28,6 +28,8 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
   Loki, Alloy and a Grafana dashboard
 - [`examples/nginx-proxy-manager/`](examples/nginx-proxy-manager/): who reached which service
   through the reverse proxy, also if it runs on another machine
+- [`examples/logins/`](examples/logins/): failed logins to Nextcloud and by SSH, with a message at
+  once when they pile up
 - [`examples/generic/`](examples/generic/): a start for other logs
 
 ## How it works
@@ -47,6 +49,9 @@ report comes without a rating.
 What is new in a count set to `new: alert`, such as a port that can be reached from the outside
 for the first time, does not wait for the next morning: the same checks send it at once. Claude
 is not asked for that; the next daily report has it again, with the rating.
+
+The same goes for a count with a `burst`, when many lines with the same values come within a short
+time, such as failed logins from one address.
 
 ## Getting started
 
@@ -114,7 +119,7 @@ report at once.
 | `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count  |
 | `field_names` | What the fields are called in the report                                              |
 | `schedule`    | Time, period and time zone                                                            |
-| `watch`       | Checks during the day: how often, new values (`alerts`), missing logs (`silence`)     |
+| `watch`       | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)         |
 | `compare`     | For how many days something counts as seen                                            |
 | `known`       | Devices and addresses that are not reported                                           |
 | `services`    | The service behind a domain, where it is not recognised                               |
@@ -130,6 +135,14 @@ report at once.
 within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
 first daily report to compare with. That is decided by comparing
 the numbers, not by Claude.
+
+`burst: { lines: 10, within: 10m }` on a count sends a message as soon as so many lines with the
+same values, such as the same address, come within that time. It needs no earlier report. What goes
+on is sent again after a day. `watch.alerts: false` turns that off as well.
+
+`private: [user]` on a query keeps the values of these fields from Claude, which gets placeholders
+such as `NAME-1`. It then applies to fields of that name in all queries. The finished report has the
+values.
 
 Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both
 can also be set in the web interface.
@@ -263,7 +276,8 @@ files and applies at once.
   delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, for your
   own address `api.ipify.org`, and for country and provider `github.com` and
   `release-assets.githubusercontent.com` in your firewall.
-- Only IP addresses are replaced. Host and user names go to Claude if you count by them.
+- Only IP addresses and fields under `private` are replaced. Other host and user names go to Claude
+  if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
   Pushover, too, gets the report as readable text.

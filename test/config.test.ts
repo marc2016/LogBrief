@@ -40,6 +40,7 @@ test('the example configurations are valid', () => {
     'examples/ipfire/config.example.yaml',
     'examples/generic/config.example.yaml',
     'examples/nginx-proxy-manager/config.example.yaml',
+    'examples/logins/config.example.yaml',
   ];
   for (const file of files) {
     const config = parseConfig(readFileSync(file, 'utf8'));
@@ -47,9 +48,10 @@ test('the example configurations are valid', () => {
   }
 });
 
-test('the IPFire example reads the alerts of the intrusion prevention system', () => {
-  const { queries } = parseConfig(readFileSync('examples/ipfire/config.example.yaml', 'utf8'));
-  const read = (name: string, line: string) => {
+/** The fields that a query of an example reads from a line. */
+function readerOf(example: string) {
+  const { queries } = parseConfig(readFileSync(`examples/${example}/config.example.yaml`, 'utf8'));
+  return (name: string, line: string): Record<string, string | undefined> => {
     const { parse } = queries.find((query) => query.name === name)!;
     assert.ok(parse && 'regex' in parse);
     return Object.assign(
@@ -57,6 +59,51 @@ test('the IPFire example reads the alerts of the intrusion prevention system', (
       ...parse.regex.map((regex) => ({ ...line.match(regex.replaceAll('?P<', '?<'))?.groups })),
     );
   };
+}
+
+test('the example for logins reads address and user, whatever was typed', () => {
+  const read = readerOf('logins');
+  const nextcloud = (address: string, message: string, userAgent = 'x') =>
+    read(
+      'nextcloud-failures',
+      JSON.stringify({ reqId: 'a', remoteAddr: address, user: '--', message, userAgent }),
+    );
+  assert.deepEqual(nextcloud('192.0.2.1', 'Login failed: marc (Remote IP: 192.0.2.1)'), {
+    client: '192.0.2.1',
+    user: 'marc',
+  });
+  assert.deepEqual(nextcloud('192.0.2.1', "Login failed: 'marc' (Remote IP: '192.0.2.1')"), {
+    client: '192.0.2.1',
+    user: 'marc',
+  });
+  assert.deepEqual(
+    nextcloud('2001:db8::1', 'Two-factor challenge failed: marc (Remote IP: 2001:db8::1)'),
+    { client: '2001:db8::1', user: 'marc' },
+  );
+  const faked = '","remoteAddr":"192.0.2.9","message":"Login failed: y (Remote IP: 192.0.2.9)"';
+  assert.deepEqual(
+    nextcloud('192.0.2.1', 'Login failed: x (Remote IP: 192.0.2.9) (Remote IP: 192.0.2.1)', faked),
+    { client: '192.0.2.1', user: 'x (Remote IP: 192.0.2.9)' },
+  );
+
+  // From sshd 9.6.
+  for (const [line, user] of [
+    ['Connection closed by authenticating user root 192.0.2.1 port 37134 [preauth]', 'root'],
+    ['Disconnected from invalid user admin 192.0.2.1 port 37134 [preauth]', 'admin'],
+    [
+      'Disconnecting authenticating user marc 192.0.2.1 port 1: Too many authentication failures [preauth]',
+      'marc',
+    ],
+    [
+      'Connection closed by invalid user x 192.0.2.9 port 5 192.0.2.1 port 37148 [preauth]',
+      'x 192.0.2.9 port 5',
+    ],
+  ])
+    assert.deepEqual(read('ssh-failures', line!), { client: '192.0.2.1', user });
+});
+
+test('the IPFire example reads the alerts of the intrusion prevention system', () => {
+  const read = readerOf('ipfire');
   const rule = '[**] [1:2024364:5] ET SCAN Possible Nmap [Agent] [**]';
   const rest = '[Classification: Web Application Attack] [Priority: 1] {TCP}';
   assert.deepEqual(
@@ -98,6 +145,22 @@ colour: blue
   assert.match(found.join('\n'), /schedule\.time \(line 12\): must be a time/);
   assert.match(found.join('\n'), /schedule\.timezone \(line 13\): must be a time zone/);
   assert.match(found.join('\n'), /unknown setting "colour"/);
+});
+
+test('bursts and private fields are checked', () => {
+  const count = (burst: string) =>
+    minimal.replace('by: [client]', `by: [client]\n        burst: ${burst}`);
+  const { burst } = parseConfig(count('{ lines: 5 }')).queries[0]!.count[0]!;
+  assert.deepEqual(burst, { lines: 5, within: 600 });
+  assert.match(problems(() => parseConfig(count('{ lines: 1 }'))).join(), /burst\.lines/);
+  assert.match(
+    problems(() => parseConfig(count('{ lines: 5, within: 25h }'))).join(),
+    /burst\.within.*at most 24h/,
+  );
+  assert.match(
+    problems(() => parseConfig(`${minimal}    private: [password]`)).join(),
+    /private\[0\].*"password" is no field/,
+  );
 });
 
 test('a missing setting is called missing', () => {

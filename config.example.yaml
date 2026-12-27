@@ -37,6 +37,10 @@ queries:
         new: mark # mark: marked as new, alert: at the top and sent at once, ignore: not compared
       - by: [host, client]
         new: ignore
+        # A message at once when there are so many lines with the same values within this time.
+        # burst: { lines: 10, within: 10m }
+    # Fields that Claude gets only as a placeholder, such as user names that somebody typed.
+    # private: [client]
 
 # How the fields are called in the report.
 field_names:
@@ -51,7 +55,7 @@ schedule:
 # Checks between the daily runs.
 watch:
   every: 5m # how often: minutes (m) or hours (h)
-  # New values of counts with new: alert are sent at once, each one once a day at most.
+  # New values of counts with new: alert, and bursts, are sent at once, each one once a day at most.
   alerts: true
   # If the heartbeat had no lines for this time, or Loki could not be read for that long, a
   # message comes, and another one when logs arrive again. Only useful if so much time without

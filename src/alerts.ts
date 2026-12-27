@@ -1,11 +1,19 @@
-// Finds new values between the daily runs, for a message at once. What the daily run
+// Finds new values between the daily runs, for a message at once together with the bursts. What the daily run
 // remembers stays as it is, so that its report has them as new as well.
+import { checkBursts } from './bursts.ts';
 import { compare, keyOf, loadState, nextWindow, type State } from './compare.ts';
 import type { Config } from './config.ts';
 import { knownFilter } from './known.ts';
-import type { Loki } from './loki.ts';
+import type { Loki, LokiGroups } from './loki.ts';
 import { originsSince, updateOwnAddress } from './own.ts';
-import { alertMessage, draftReport, type Notable, originsOf, type Report } from './report.ts';
+import {
+  alertMessage,
+  draftReport,
+  type Notable,
+  originsOf,
+  type Report,
+  withBursts,
+} from './report.ts';
 import { messageOf, type RunOptions, send } from './run.ts';
 import { loadAlerts, saveAlerts, statePath } from './storage.ts';
 import { runQuery } from './summary.ts';
@@ -23,6 +31,8 @@ export type Sent = Record<string, SentQuery>;
 export interface AlertState {
   version: 1;
   sent: Sent;
+  /** The same for bursts. Missing in files from before there were any. */
+  bursts?: Sent | undefined;
   /** What was sent since the last daily run, for the web interface. */
   alerts: (Notable & { time: number })[];
 }
@@ -102,11 +112,15 @@ export async function checkAlerts(options: {
 
 /** Makes the check that is to be called regularly with the time in seconds. */
 export function createAlertWatch(
-  options: Omit<RunOptions, 'now' | 'dryRun' | 'claudeCommand'>,
+  options: Omit<RunOptions, 'now' | 'dryRun' | 'claudeCommand' | 'loki'> & {
+    loki: Loki & LokiGroups;
+  },
 ): (now: number) => Promise<void> {
   const { config, loki, log } = options;
   const { directory } = config.storage;
-  const wanted = config.queries.some(({ count }) => count.some((one) => one.new === 'alert'));
+  const wanted = config.queries.some(({ count }) =>
+    count.some((one) => one.new === 'alert' || one.burst),
+  );
   if (!config.watch.alerts || !wanted) return async () => {};
 
   // Also kept here, so that a full disk does not repeat an alert at every check.
@@ -114,21 +128,25 @@ export function createAlertWatch(
 
   return async (now) => {
     const state = loadState(statePath(directory));
-    if (!state) return; // Before the first daily run there is nothing to compare with.
-    const { report, sent } = await checkAlerts({ config, loki, now, state, sent: known.sent, log });
+    // Before the first daily run there is nothing to compare with.
+    const news: AlertCheck = state
+      ? await checkAlerts({ config, loki, now, state, sent: known.sent, log })
+      : { report: undefined, sent: known.sent };
+    const bursts = await checkBursts({ config, loki, now, sent: known.bursts ?? {}, log });
+    const report = withBursts(config, now, news.report, bursts.found);
     if (report) {
       await updateOwnAddress(config, now, log);
       report.origins = originsOf(report, originsSince(config, report.window.start));
-      log(`New between the daily runs: ${report.alerts.length}`);
+      log(`New or many between the daily runs: ${report.alerts.length}`);
       // What nobody has been told yet is found again at the next check.
       if (!(await send(options, report))) return;
     }
-    const lastRun = Math.max(0, ...Object.values(state.queries).map(({ end }) => end));
+    const lastRun = Math.max(0, ...Object.values(state?.queries ?? {}).map(({ end }) => end));
     const alerts = [
       ...known.alerts.filter(({ time }) => time > lastRun),
       ...(report?.alerts ?? []).map((one) => ({ ...one, time: now })),
     ];
-    known = { version: 1, sent, alerts };
+    known = { version: 1, sent: news.sent, bursts: bursts.sent, alerts };
     try {
       saveAlerts(directory, known);
     } catch (error) {

@@ -157,7 +157,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      rating = await rate(summaryForClaude(draft, config.origin.claude), {
+      rating = await rate(summaryForClaude(draft, config), {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),
