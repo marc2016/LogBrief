@@ -16,8 +16,12 @@ WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
+# The lists for country and provider of addresses, in the public domain (PDDL). LogBrief renews
+# them itself; these are for the start and for networks that cannot reach GitHub's downloads.
+ADD --chmod=644 https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb \
+  https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-asn.mmdb /app/lists/
 RUN ln -s /app/src/cli.ts /usr/local/bin/logbrief
-ENV NODE_ENV=production LOGBRIEF_CONFIG=/config/config.yaml
+ENV NODE_ENV=production LOGBRIEF_CONFIG=/config/config.yaml LOGBRIEF_LISTS=/app/lists
 USER node
 VOLUME /data
 HEALTHCHECK --interval=5m --timeout=10s --start-period=30s CMD ["logbrief", "health"]

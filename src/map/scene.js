@@ -5,6 +5,7 @@
 export const FIREWALL = '\0firewall';
 export const OTHERS = '\0others';
 export const LAN = 'LAN';
+// Addresses that were too many to be looked up have no country, which is not an unknown one.
 export const KINDS = ['reached', 'refused', 'blocked'];
 
 const mostOrigins = 11;
@@ -48,10 +49,11 @@ export function prepare(connections) {
   const rows = connections.map((one) => ({
     ...one,
     to: one.to || FIREWALL,
+    country: one.country || (one.from ? '' : OTHERS),
     total: d3.sum(one.hours),
     links: [],
   }));
-  const origins = byTotal(rows, 'country');
+  const origins = byTotal(rows, 'country').filter((code) => code !== OTHERS);
   const shownOrigins = origins.length > mostOrigins + 1 ? origins.slice(0, mostOrigins) : origins;
   const services = byTotal(
     rows.filter((row) => row.to !== FIREWALL),
