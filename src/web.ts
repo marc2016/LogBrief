@@ -11,7 +11,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { clean } from './clean.ts';
-import { queryFields } from './config.ts';
+import { fieldName, queryFields } from './config.ts';
 import { connectionsOf, readConnections } from './connections.ts';
 import { Html, html } from './html.ts';
 import type { Loki, LokiGroups, LokiLines, LokiSeries } from './loki.ts';
@@ -150,7 +150,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       </html>`;
   }
 
-  const settingsPages = createSettingsPages(settings, token);
+  const settingsPages = createSettingsPages(settings, token, () =>
+    settings.findTemplates(loki, clock()),
+  );
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
@@ -477,7 +479,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   async function logs(parameters: URLSearchParams): Promise<Html> {
     const wanted = parameters.get('query');
-    const query = config.queries.find(({ name }) => name === wanted) ?? config.queries[0]!;
+    const query = config.queries.find(({ name }) => name === wanted) ?? config.queries[0];
+    if (!query)
+      return html`<h1 class="text-2xl font-semibold tracking-tight">${w.logs}</h1>
+        ${message(t.noQueries)}`;
     const asked = Number(parameters.get('hours'));
     const hours = periods.includes(asked) ? asked : 24;
     const contains = clean(parameters.get('text') ?? '', 200);
@@ -512,11 +517,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
               html`${ui.cardHeader(heading(number(lines.length)))}
               ${ui.cardContent(
                 ui.table(
-                  [
-                    w.time,
-                    ...fields.map((field) => config.field_names[field] ?? field),
-                    w.line,
-                  ].map((name) => ui.headCell(name)),
+                  [w.time, ...fields.map((field) => fieldName(config, query, field)), w.line].map(
+                    (name) => ui.headCell(name),
+                  ),
                   lines.map(
                     (line) =>
                       html`<tr class="max-sm:flex max-sm:flex-wrap max-sm:py-1">

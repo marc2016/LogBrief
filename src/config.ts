@@ -3,6 +3,7 @@
 import { BlockList, isIP } from 'node:net';
 import { type Document, LineCounter, parseDocument } from 'yaml';
 import { z } from 'zod';
+import { examples } from './examples.ts';
 
 export class ConfigError extends Error {
   readonly problems: string[];
@@ -115,6 +116,9 @@ const query = z.strictObject({
 
 const matchValue = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1));
 
+const templateQueries = () =>
+  examples().flatMap(({ queries }) => queries.map((one) => query.parse(one)));
+
 const schema = z
   .strictObject({
     source: z.strictObject({
@@ -124,7 +128,22 @@ const schema = z
       heartbeat: text.optional(),
       max_series: z.int().min(1).max(100_000).default(500),
     }),
-    queries: z.array(query).min(1),
+    // May be missing if templates are used.
+    queries: z
+      .array(query)
+      .nullish()
+      .transform((queries) => queries ?? []),
+    // The queries that LogBrief brings along, see src/templates.ts.
+    templates: z
+      .strictObject({
+        // Whether those whose logs are in Loki are used.
+        detect: z.boolean().default(true),
+        // Names of queries or whole templates that are not wanted.
+        off: z.array(text).default([]),
+        // Names of queries whose numbers Claude does not get.
+        without_claude: z.array(text).default([]),
+      })
+      .prefault({}),
     // How fields are called in the report, such as src: Source.
     field_names: z.record(field, text).default({}),
     schedule: z
@@ -261,6 +280,8 @@ const schema = z
       if (config.watch.silence < 2 * config.watch.every)
         problem(['watch', 'silence'], 'must be at least twice as long as watch.every');
     }
+    if (config.queries.length === 0 && !config.templates.detect)
+      problem(['queries'], 'is missing, and templates.detect is off');
     const names = new Set<string>();
     config.queries.forEach((entry, q) => {
       if (names.has(entry.name)) problem(['queries', q, 'name'], `"${entry.name}" is used twice`);
@@ -300,12 +321,15 @@ const schema = z
           problem(['queries', q, 'connections', 'to'], 'is missing');
       }
     });
+    // Known entries may also be about templates, whether they are used at the moment or not.
+    const all = config.known.length > 0 ? [...config.queries, ...templateQueries()] : [];
     config.known.forEach((entry, k) => {
       entry.queries?.forEach((name, n) => {
-        if (!names.has(name)) problem(['known', k, 'queries', n], `there is no query "${name}"`);
+        if (!all.some((one) => one.name === name))
+          problem(['known', k, 'queries', n], `there is no query "${name}"`);
       });
       const wanted = Object.keys(entry.match);
-      const applies = config.queries.some(
+      const applies = all.some(
         (one) =>
           (entry.queries?.includes(one.name) ?? true) &&
           wanted.every((name) => queryFields(one).includes(name)),
@@ -315,14 +339,24 @@ const schema = z
     });
   });
 
-export type Config = z.output<typeof schema>;
-export type Query = Config['queries'][number];
+type Checked = z.output<typeof schema>;
+export type Known = Checked['known'][number];
+export type Query = z.output<typeof query> & {
+  /** Only of a template: how its fields are called. */
+  fieldNames?: Record<string, string>;
+  /** Only of a template: entries to leave out besides those of the configuration. */
+  known?: Known[];
+};
+export type Config = Omit<Checked, 'queries'> & { queries: Query[] };
 export type Count = Query['count'][number];
 export type Connections = z.output<typeof connections>;
-export type Known = Config['known'][number];
+
+/** How a field of a query is called in the report. */
+export const fieldName = (config: Config, query: Query | undefined, field: string): string =>
+  query?.fieldNames?.[field] ?? config.field_names[field] ?? field;
 
 /** The fields that a query can count by. */
-export function queryFields(entry: Pick<Query, 'parse' | 'labels'>): string[] {
+export function queryFields(entry: Pick<z.output<typeof query>, 'parse' | 'labels'>): string[] {
   const parsed = !entry.parse
     ? []
     : 'regex' in entry.parse
