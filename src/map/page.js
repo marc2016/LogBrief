@@ -39,7 +39,7 @@ function start(content, world) {
     Object.entries(content.services).flatMap(([id, { logo }]) => {
       if (!logo) return [];
       const image = new Image();
-      image.src = `/logos/${logo}.svg`;
+      image.src = `/logos/${logo}`;
       return [[id, image]];
     }),
   );
@@ -244,8 +244,11 @@ function start(content, world) {
     const service = element('span', 'block', pick({ key: 'to', id: row.to }));
     const { name, logo } = content.services[row.to] ?? {};
     if (logo) {
-      const image = element('img', 'mr-2 inline-block size-5 rounded align-text-bottom');
-      image.src = `/logos/${logo}.svg`;
+      const image = element(
+        'img',
+        'mr-2 inline-block size-5 rounded object-contain align-text-bottom',
+      );
+      image.src = `/logos/${logo}`;
       image.alt = '';
       service.prepend(image);
     }

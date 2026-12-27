@@ -6,6 +6,7 @@ import { claudeCode } from './claude-code.ts';
 import { type Config, ConfigError } from './config.ts';
 import { channelsOf } from './delivery.ts';
 import { createLoki } from './loki.ts';
+import { updateLogos } from './logos.ts';
 import { updateOrigins } from './origins.ts';
 import { watchOwnAddress } from './own.ts';
 import { renderText, reportTitle } from './report.ts';
@@ -86,6 +87,7 @@ async function stayRunning(settings: Settings): Promise<void> {
 
   for (let makeUp = true; !stop.signal.aborted; makeUp = false) {
     changed = new AbortController();
+    if (web) void updateLogos(settings.config, log);
     const signal = AbortSignal.any([stop.signal, changed.signal]);
     if (settings.problems.length > 0) {
       log(`No reports until this is set in the web interface: ${settings.problems.join('; ')}`);

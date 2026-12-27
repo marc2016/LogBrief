@@ -9,7 +9,7 @@ import { groupsOf, sectionNames, Settings } from '../src/settings.ts';
 import { saveReport } from '../src/storage.ts';
 import { texts } from '../src/texts.ts';
 import { createHandler } from '../src/web.ts';
-import { temporary, noSeries } from './helpers.ts';
+import { pictures, temporary, noSeries } from './helpers.ts';
 
 const password = 'web-password';
 const login = { authorization: `Basic ${Buffer.from(`:${password}`).toString('base64')}` };
@@ -373,4 +373,47 @@ test('a new password counts at once', async (context) => {
 test('the start page leads to the settings while secrets are missing', async (context) => {
   const { get } = await open(context, { WEB_PASSWORD: password });
   assert.match((await get('/')).body, /Es fehlen Zugangsdaten[^]*href="\/settings"/);
+});
+
+test('a logo is loaded when it is saved, and a wrong address is refused', async (context) => {
+  const site = createServer((request, response) => {
+    response.statusCode = request.url === '/logo.svg' ? 200 : 404;
+    response.end(pictures.svg);
+  });
+  await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+  context.after(() => site.close());
+  const at = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+  const { settings, get, post } = await open(context);
+  const save = (name: string, logo: string) =>
+    post('/settings/services', [
+      ['services.value', 'tv.example.org'],
+      ['services.name', name],
+      ['services.logo', logo],
+    ]);
+
+  const refused = await save('TV', `${at}/missing.svg`);
+  assert.equal(refused.status, 422);
+  assert.match(
+    refused.body,
+    /Das Logo unter [^<]*missing\.svg konnte nicht geladen werden: HTTP 404/,
+  );
+  assert.match(refused.body, /<details\s+open>[^]*value="[^"]*missing\.svg"/);
+  assert.equal((await save('TV', 'file:///etc/passwd')).status, 422);
+  assert.deepEqual(settings.config.services, {});
+
+  assert.equal((await save('TV', `${at}/logo.svg`)).status, 303);
+  assert.deepEqual(settings.config.services, {
+    'tv.example.org': { name: 'TV', logo: `${at}/logo.svg` },
+  });
+  const { body } = await get('/settings/services');
+  const path = /src="(\/logos\/own-\w+)"/.exec(body)?.[1];
+  assert.ok(path);
+  assert.ok(!body.includes(`src="${at}`));
+  assert.equal((await get(path)).body, pictures.svg);
+  assert.equal((await get(path, {})).status, 401);
+
+  // An address that worked before does not keep others from being saved.
+  site.close();
+  site.closeAllConnections();
+  assert.equal((await save('Fernseher', `${at}/logo.svg`)).status, 303);
 });

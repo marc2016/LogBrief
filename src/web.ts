@@ -16,6 +16,7 @@ import { connectionsOf, readConnections } from './connections.ts';
 import { Html, html } from './html.ts';
 import type { Loki, LokiGroups, LokiLines, LokiSeries } from './loki.ts';
 import { mapData, mapFiles, mapPolicy, mapView } from './map-page.ts';
+import { readLogo } from './logos.ts';
 import { type FindOrigin, originText } from './origins.ts';
 import { originsSince } from './own.ts';
 import {
@@ -148,7 +149,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
-  const findService = servicesIn(config.services);
+  const findService = servicesIn(config.services, directory);
 
   /** Short values such as addresses stay on one line, long ones may break anywhere. */
   const valueCell = (
@@ -161,9 +162,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const service = findService(value);
     const below = (text: string) =>
       html`<span class="block text-xs whitespace-normal text-muted-foreground">${text}</span>`;
-    const content = html`${value || '–'}${after}${service && below(service.name)}${
-      origin && below(originText(origin, language))
-    }`;
+    const content = html`${value || '–'}${after}${
+      service && service.name !== value && below(service.name)
+    }${origin && below(originText(origin, language))}`;
     return ui.tableCell(
       service || (withServices && mayBeService(value))
         ? html`<span class="flex items-center gap-3"
@@ -694,7 +695,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       let location = '/';
       if (starting) runs.request(clock());
       else {
-        const result = settingsPages.take(address, form);
+        const result = await settingsPages.take(address, form);
         if ('content' in result)
           return send(422, 'text/html', page(result.title, '/settings', result.content).text);
         location = result.location;
@@ -711,7 +712,20 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     if (file) return send(200, file.type, file.body);
     if (url?.pathname === '/map.json') return send(200, 'application/json', await connections());
     if (url?.pathname === '/map') response.setHeader('content-security-policy', mapPolicy + policy);
-    const picture = logoPicture(/^\/logos\/([a-z0-9]+)\.svg$/.exec(url?.pathname ?? '')?.[1] ?? '');
+    const logo = /^\/logos\/([a-z0-9.-]+)$/.exec(url?.pathname ?? '')?.[1] ?? '';
+    const own = readLogo(directory, logo);
+    if (own) {
+      // It is from elsewhere. Opened on its own, an SVG could otherwise do more than a picture.
+      response.setHeader(
+        'content-security-policy',
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      );
+      response.setHeader('cache-control', 'private, max-age=300');
+      response.writeHead(200, { 'content-type': own.type });
+      response.end(request.method === 'HEAD' ? undefined : own.content);
+      return;
+    }
+    const picture = logoPicture(logo);
     if (picture) {
       response.setHeader('cache-control', 'private, max-age=86400');
       return send(200, 'image/svg+xml', picture);

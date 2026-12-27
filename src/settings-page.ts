@@ -1,8 +1,9 @@
 // The pages that change the settings: a list of topics, and a form for each of them.
 import { parse } from 'yaml';
-import { ConfigError, type SecretName, secretNames } from './config.ts';
+import { type Config, ConfigError, type SecretName, secretNames } from './config.ts';
 import { channelsOf } from './delivery.ts';
 import { type Html, html } from './html.ts';
+import { fetchLogo, hasLogo, type LogoError, logoAddresses } from './logos.ts';
 import { catalog, mayBeService, servicesIn } from './services.ts';
 import {
   type Field,
@@ -35,7 +36,7 @@ export interface SettingsPages {
   /** Whether forms can be sent to an address. */
   takes(path: string): boolean;
   /** Does what a form asks for, and says where to go on or shows the form again. */
-  take(path: string, form: URLSearchParams): Page | { location: string };
+  take(path: string, form: URLSearchParams): Promise<Page | { location: string }>;
   /** A note while missing secrets keep reports from being made. */
   waiting(): Html | string;
 }
@@ -158,12 +159,43 @@ export function createSettingsPages(settings: Settings, token: string): Settings
 
   /** What was seen or set, each with the service it is taken for, and room for one more. */
   function servicesView(field: Field, text: string, problems: string[]): Html {
-    const set = new Map(Object.entries((parse(text) as Record<string, string> | null) ?? {}));
-    const automatic = servicesIn({});
-    const find = servicesIn(Object.fromEntries(set));
+    const services = (parse(text) as Config['services'] | null) ?? {};
+    const set = new Map(Object.entries(services));
+    const { directory } = config.storage;
+    const automatic = servicesIn({}, directory);
+    const find = servicesIn(services, directory);
     const seen = servicesSeen().filter((value) => !set.has(value));
     const [label = '', hint = ''] = t.fields[field.path] ?? [];
-    const name = (value: string, given: string) =>
+    const fields = (value: string) => {
+      const one = set.get(value) ?? '';
+      const { name = '', logo = '' } = typeof one === 'string' ? { name: one } : one;
+      return html`<div class="grid min-w-0 gap-2">
+        ${nameField(value, name)}${logoField(value, logo)}
+      </div>`;
+    };
+    const about = (what: string, value: string) => (value ? `${what}: ${value}` : what);
+    const logoField = (value: string, given: string) =>
+      html`<details ${given && html` open`}>
+        <summary
+          class="w-fit cursor-pointer rounded-sm py-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          ${t.ownLogo}
+        </summary>
+        <input
+          type="text"
+          inputmode="url"
+          name="${field.path}.logo"
+          value="${given}"
+          maxlength="2000"
+          placeholder="https://example.org/logo.png"
+          aria-label="${about(t.logoAddress, value)}"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          class="mt-1 ${ui.field}"
+        />
+      </details>`;
+    const nameField = (value: string, given: string) =>
       html`<input
         type="text"
         name="${field.path}.name"
@@ -171,13 +203,13 @@ export function createSettingsPages(settings: Settings, token: string): Settings
         list="services"
         maxlength="60"
         placeholder="${(value && automatic(value)?.name) || t.service}"
-        aria-label="${value ? `${t.service}: ${value}` : t.service}"
+        aria-label="${about(t.service, value)}"
         autocapitalize="off"
         autocorrect="off"
         spellcheck="false"
         class="${ui.field}"
       />`;
-    const row = 'grid items-center gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-2 sm:gap-4';
+    const row = 'grid items-start gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-2 sm:gap-4';
     return html`<div class="grid gap-4">
       ${note(hint)} ${problems.map((one) => note(one, true))}
       <datalist id="services">
@@ -187,13 +219,13 @@ export function createSettingsPages(settings: Settings, token: string): Settings
         ${[...set.keys(), ...seen].map(
           (value) =>
             html`<li class="${row}">
-              <span class="flex min-w-0 items-center gap-3 text-sm font-medium"
+              <span class="flex min-h-9 min-w-0 items-center gap-3 text-sm font-medium"
                 >${ui.serviceTile(find(value))}<span class="min-w-0 wrap-anywhere"
                   >${value}</span
                 ></span
               >
               <input type="hidden" name="${field.path}.value" value="${value}" />
-              ${name(value, set.get(value) ?? '')}
+              ${fields(value)}
             </li>`,
         )}
         <li class="${row}">
@@ -207,7 +239,7 @@ export function createSettingsPages(settings: Settings, token: string): Settings
             spellcheck="false"
             class="${ui.field}"
           />
-          ${name('', '')}
+          ${fields('')}
         </li>
       </ul>
     </div>`;
@@ -367,6 +399,29 @@ export function createSettingsPages(settings: Settings, token: string): Settings
     }
   }
 
+  /**
+   * Gets the logos of a form before it is saved, so that a wrong address shows at once. Saving
+   * again renews them; if that fails, the ones that are there stay.
+   */
+  async function getLogos(form: URLSearchParams): Promise<void> {
+    const { directory } = config.storage;
+    const services = settings.check('services', form).services;
+    const failed = await Promise.all(
+      logoAddresses(services).map(async (url) => {
+        try {
+          await fetchLogo(directory, url);
+        } catch (error) {
+          if (hasLogo(directory, url)) return [];
+          const { reason, message } = error as LogoError;
+          return [`services: ${t.logoFailed(url, reason ? t[reason] : message)}`];
+        }
+        return [];
+      }),
+    );
+    const problems = failed.flat();
+    if (problems.length > 0) throw new ConfigError(problems);
+  }
+
   function overview(saved: boolean, problems: string[] = []): Page {
     const left = settings.fromEnvironment;
     const content = html`<h1 class="text-2xl font-semibold tracking-tight">${t.title}</h1>
@@ -455,12 +510,15 @@ docker compose up -d --force-recreate logbrief</pre>`,
       if (!settings.secrets.web) return locked();
       return section ? sectionPage(section, saved) : overview(saved);
     },
-    take(path, form) {
+    async take(path, form) {
       const section = sectionAt(path) ?? resetAt(path);
       try {
         if (!section) settings.adopt();
         else if (resetAt(path)) settings.reset(section);
-        else settings.save(section, form);
+        else {
+          if (section === 'services') await getLogos(form);
+          settings.save(section, form);
+        }
       } catch (error) {
         const problems = error instanceof ConfigError ? error.problems : [(error as Error).message];
         if (!section) return overview(false, problems);

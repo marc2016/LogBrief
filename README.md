@@ -214,9 +214,14 @@ services:
   cloud.example.org: Nextcloud
   photos.example.org: Our photos # any name; without a logo it gets its first letter
   www.example.org: '-' # no service
+  tv.example.org: { name: TV, logo: http://192.168.1.10/logo.png } # an own logo
 ```
 
-The logos are part of LogBrief, so nobody else learns which services you run. They come from
+An own logo is the address of a PNG, JPEG, WebP, AVIF, GIF, ICO or SVG file of at most 1 MB, at home
+or on the internet. LogBrief downloads it once, keeps it in `/data/logos` and serves it itself. In
+the settings it says at once if that does not work, and saving there again renews the logo.
+
+All other logos are part of LogBrief, so nobody else learns which services you run. They come from
 [Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners, shown only to
 name the service. LogBrief is not connected to any of them.
 

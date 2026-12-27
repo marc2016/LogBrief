@@ -160,6 +160,12 @@ const en = {
     assigned: (count: number) =>
       count > 0 ? `${count} set by hand` : 'recognised by their domain',
     service: 'Service',
+    ownLogo: 'Own logo',
+    logoAddress: 'Address of the logo',
+    logoFailed: (url: string, reason: string) =>
+      `The logo at ${url} could not be loaded: ${reason}`,
+    noPicture: 'there is no picture. It has to be the address of the file, not of a page',
+    tooBig: 'it is bigger than 1 MB',
     waiting: 'Credentials are missing, so there are no reports yet',
     open: 'Open the settings',
     noPassword: 'The settings need a password',
@@ -222,7 +228,8 @@ const en = {
       services: [
         'Domain, or address with port',
         'Leave a service empty and LogBrief recognises it by its domain. Any name is possible, ' +
-          'a known one also brings its logo. A - shows no service.',
+          'a known one also brings its logo. A - shows no service. ' +
+          'LogBrief downloads an own logo once and renews it when you save.',
       ],
       'privacy.replace': ['Hide from Claude'],
       'privacy.keep': ['Never hide', 'One address or network in each line'],
@@ -428,6 +435,11 @@ const de: Texts = {
     entries: (count) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
     assigned: (count) => (count > 0 ? `${count} selbst zugeordnet` : 'an der Domain erkannt'),
     service: 'Dienst',
+    ownLogo: 'Eigenes Logo',
+    logoAddress: 'Adresse des Logos',
+    logoFailed: (url, reason) => `Das Logo unter ${url} konnte nicht geladen werden: ${reason}`,
+    noPicture: 'Dort ist kein Bild. Nötig ist die Adresse der Datei, nicht die einer Seite',
+    tooBig: 'Es ist größer als 1 MB',
     waiting: 'Es fehlen Zugangsdaten, deshalb gibt es noch keine Berichte',
     open: 'Einstellungen öffnen',
     noPassword: 'Die Einstellungen brauchen ein Passwort',
@@ -486,7 +498,8 @@ const de: Texts = {
       services: [
         'Domain oder Adresse mit Port',
         'Bleibt ein Dienst leer, erkennt LogBrief ihn an der Domain. Jeder Name ist möglich, ein ' +
-          'bekannter bringt sein Logo mit. Ein - zeigt keinen Dienst.',
+          'bekannter bringt sein Logo mit. Ein - zeigt keinen Dienst. ' +
+          'Ein eigenes Logo lädt LogBrief einmal herunter und erneuert es beim Speichern.',
       ],
       'privacy.replace': ['Vor Claude verbergen'],
       'privacy.keep': ['Nie verbergen', 'Eine Adresse oder ein Netz je Zeile'],
