@@ -41,6 +41,21 @@ are to be replaced SHALL be replaced in any case.
 - **WHEN** `origin.claude` is on and all addresses are replaced
 - **THEN** Claude gets country and provider next to the placeholder
 
+### Requirement: Private fields
+
+Claude SHALL get only placeholders for the values of fields that a query names as `private`, and
+LogBrief SHALL put them back locally. This SHALL apply to fields of the same name in all queries.
+
+#### Scenario: A password in the field for the user name
+
+- **WHEN** somebody typed a password as user name and `user` is private
+- **THEN** the report has it, and Claude gets a placeholder
+
+#### Scenario: A faked placeholder
+
+- **WHEN** a value looks like such a placeholder
+- **THEN** no private value is put in its place
+
 ### Requirement: Keeping a query from Claude
 
 LogBrief SHALL leave out the numbers and new values of a query from what Claude gets if

@@ -22,6 +22,7 @@ import { originsSince } from './own.ts';
 import {
   formatters,
   type Notable,
+  notableTitle,
   outageText,
   type Report,
   type ReportCount,
@@ -218,12 +219,13 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     list: Notable[],
     findOrigin: FindOrigin,
   ): Html[] {
-    return [...new Set(list.map(({ title }) => title))].map((title) => {
+    const titleOf = (one: Notable) => notableTitle(language, heading, one);
+    return [...new Set(list.map(titleOf))].map((title) => {
       const entries = list
-        .filter((one) => one.title === title)
+        .filter((one) => titleOf(one) === title)
         .map((one) => ({ ...one, isNew: false }));
       const name = html`<span class="flex items-center gap-3"
-        >${ui.medal(kind)}<span>${heading}: ${title}</span></span
+        >${ui.medal(kind)}<span>${title}</span></span
       >`;
       return ui.card(
         html`${ui.cardHeader(name)}${ui.cardContent(countTable(findOrigin, entries))}`,

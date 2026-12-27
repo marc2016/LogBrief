@@ -73,11 +73,18 @@ const minutes = z
   .regex(/^[1-9]\d{0,3}[mh]$/, 'must be a number of minutes or hours such as 5m or 1h')
   .transform((value) => Number.parseInt(value, 10) * (value.endsWith('h') ? 3_600 : 60));
 
+/** Many lines with the same values within a short time. */
+const burst = z.strictObject({
+  lines: z.int().min(2).max(1_000_000),
+  within: minutes.refine((seconds) => seconds <= 86_400, 'must be at most 24h').prefault('10m'),
+});
+
 const count = z.strictObject({
   by: z.array(field).min(1),
   title: text.optional(),
   top: z.int().min(1).max(50).default(10),
   new: z.enum(['mark', 'alert', 'ignore']).default('mark'),
+  burst: burst.optional(),
   // Which of the fields tell whether it is new, if not all; the others are only shown.
   new_by: z.array(field).min(1).optional(),
   // Instead of compare.remember_days.
@@ -109,6 +116,8 @@ const query = z.strictObject({
     .optional(),
   labels: z.array(field).default([]),
   count: z.array(count).default([]),
+  // Fields that Claude does not get to see, such as what somebody typed as user name.
+  private: z.array(field).default([]),
   // Whether Claude gets the numbers of this query.
   claude: z.boolean().default(true),
   connections: z.union([connections, z.literal(false)]).optional(),
@@ -163,7 +172,7 @@ const schema = z
     watch: z
       .strictObject({
         every: minutes.prefault('5m'),
-        // Whether new values of counts set to alert are sent at once.
+        // Whether bursts, and new values of counts set to alert, are sent at once.
         alerts: z.boolean().default(true),
         // For how long the heartbeat may have no lines. Without it, that is not checked.
         silence: minutes.optional(),
@@ -293,6 +302,10 @@ const schema = z
             problem(['queries', q, 'parse', 'regex'], 'needs a named group such as (?P<src>\\S+)');
         });
       }
+      entry.private.forEach((name, p) => {
+        if (!fields.includes(name))
+          problem(['queries', q, 'private', p], `"${name}" is no field of this query`);
+      });
       const groupings = new Set<string>();
       entry.count.forEach((one, c) => {
         one.by.forEach((name, b) => {

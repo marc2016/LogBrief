@@ -165,7 +165,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
       );
       const seen = draftReport(config, now, { start, end: now }, visible, failures);
       const forClaude = { ...seen, problems: draft.problems, origins: draft.origins };
-      rating = await rate(summaryForClaude(forClaude, config.origin.claude), {
+      rating = await rate(summaryForClaude(forClaude, config), {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),

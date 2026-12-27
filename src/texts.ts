@@ -23,6 +23,10 @@ const en = {
   } satisfies Record<Status, string> as Record<Status, string>,
   severity: { info: 'Note', warning: 'Warning', critical: 'Critical' } as Record<Severity, string>,
   isNew: 'New',
+  manyWithin: (minutes: number) =>
+    minutes % 60 === 0
+      ? `Many within ${minutes === 60 ? 'an hour' : `${minutes / 60} hours`}`
+      : `Many within ${minutes === 1 ? 'a minute' : `${minutes} minutes`}`,
   newMark: 'new',
   firstRun: 'First run, these exist already',
   testTitle: 'Test message',
@@ -37,6 +41,8 @@ const en = {
   more: (count: string) => `and ${count} more`,
   newHeadline: (count: number) =>
     count === 1 ? 'Something new has turned up' : `${count} new things have turned up`,
+  burstHeadline: (count: number) =>
+    count === 1 ? 'Something is piling up' : `${count} things are piling up`,
   unratedHeadline: 'The numbers are here, the rating by Claude is missing',
   numbersOnly: 'The numbers of the last run',
   claudeFailed: (reason: string) => `Claude could not rate the summary: ${reason}`,
@@ -256,7 +262,7 @@ const en = {
         '0: new is what the last report did not have',
       ],
       'storage.keep_days': ['Days that reports are kept'],
-      'watch.alerts': ['Send new openings and the like at once'],
+      'watch.alerts': ['Send new openings, many failed logins and the like at once'],
       'watch.every': ['Check every', 'Minutes or hours, such as 5m or 1h'],
       'watch.silence': [
         'Message if no logs arrive for',
@@ -333,6 +339,10 @@ const de: Texts = {
   },
   severity: { info: 'Hinweis', warning: 'Warnung', critical: 'Kritisch' },
   isNew: 'Neu',
+  manyWithin: (minutes) =>
+    minutes % 60 === 0
+      ? `Viele innerhalb ${minutes === 60 ? 'einer Stunde' : `von ${minutes / 60} Stunden`}`
+      : `Viele innerhalb ${minutes === 1 ? 'einer Minute' : `von ${minutes} Minuten`}`,
   newMark: 'neu',
   firstRun: 'Erster Lauf, das gibt es bereits',
   testTitle: 'Testnachricht',
@@ -347,6 +357,7 @@ const de: Texts = {
   more: (count) => `und ${count} weitere`,
   newHeadline: (count) =>
     count === 1 ? 'Etwas Neues ist aufgetaucht' : `${count} neue Dinge sind aufgetaucht`,
+  burstHeadline: (count) => (count === 1 ? 'Etwas häuft sich' : `${count} Dinge häufen sich`),
   unratedHeadline: 'Die Zahlen sind da, die Bewertung durch Claude fehlt',
   numbersOnly: 'Die Zahlen des letzten Laufs',
   claudeFailed: (reason) => `Claude konnte die Zusammenfassung nicht bewerten: ${reason}`,
@@ -568,7 +579,7 @@ const de: Texts = {
         '0: Neu ist, was der letzte Bericht nicht hatte',
       ],
       'storage.keep_days': ['Tage, die Berichte bleiben'],
-      'watch.alerts': ['Neue Freigaben und Ähnliches sofort melden'],
+      'watch.alerts': ['Neue Freigaben, viele Fehlanmeldungen und Ähnliches sofort melden'],
       'watch.every': ['Prüfen alle', 'Minuten oder Stunden, zum Beispiel 5m oder 1h'],
       'watch.silence': [
         'Melden, wenn keine Logs kommen seit',
