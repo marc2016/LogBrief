@@ -3,6 +3,7 @@
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
 import type { Config } from './config.ts';
+import { type FindOrigin, type Origin, originText } from './origins.ts';
 import type { Timeline, Window } from './summary.ts';
 import { type Language, type Status, texts } from './texts.ts';
 
@@ -63,6 +64,8 @@ export interface Report {
   problems: string[];
   rating?: Rating | undefined;
   sections: ReportSection[];
+  /** By address, as far as known. Missing in reports from before it was looked up. */
+  origins?: Record<string, Origin> | undefined;
 }
 
 export interface QueryFailure {
@@ -140,10 +143,41 @@ export function draftReport(
   return draft;
 }
 
-/** What Claude gets to see of it: counts, no log lines. */
-export function summaryForClaude(draft: Draft): unknown {
+// A value from the logs may also be "constructor" or the like.
+const originIn = ({ origins }: Pick<Report, 'origins'>, value: string): Origin | undefined =>
+  origins && Object.hasOwn(origins, value) ? origins[value] : undefined;
+
+/** The origins of all addresses that are values in a report. */
+export function originsOf(
+  { alerts, baseline, sections }: Pick<Report, 'alerts' | 'baseline' | 'sections'>,
+  find: FindOrigin,
+): Record<string, Origin> {
+  const entries = [
+    ...alerts,
+    ...baseline,
+    ...sections.flatMap(({ counts }) => counts.flatMap((count) => count.entries)),
+  ];
+  const values = new Set(entries.flatMap(({ fields }) => fields.map(([, value]) => value)));
+  return Object.fromEntries(
+    [...values].flatMap((value) => {
+      const origin = find(value);
+      return origin ? [[value, origin]] : [];
+    }),
+  );
+}
+
+/**
+ * What Claude gets to see of it: counts, no log lines.
+ * @param withOrigins whether that includes the country and provider of addresses
+ */
+export function summaryForClaude(draft: Draft, withOrigins = false): unknown {
+  const origins = (fields: ReportEntry['fields']) =>
+    fields.flatMap(([name, value]): [string, string][] => {
+      const origin = withOrigins && originIn(draft, value);
+      return origin ? [[`${name} (origin)`, originText(origin, draft.language)]] : [];
+    });
   const entry = ({ fields, count, isNew }: ReportEntry) => ({
-    ...Object.fromEntries(fields),
+    ...Object.fromEntries([...fields, ...origins(fields)]),
     lines: count,
     ...(isNew ? { new: true } : {}),
   });
@@ -299,10 +333,14 @@ export function renderText(report: Report): string {
   // Under the heading "Source", the word does not have to be in front of every address.
   const entry = ({ fields, count }: ReportEntry, title: string) => {
     const [first] = fields;
+    const shown = (value: string) => {
+      const origin = originIn(report, value);
+      return origin ? `${value} [${originText(origin, report.language)}]` : value;
+    };
     const values =
       fields.length === 1 && first![0] === title
-        ? first![1]
-        : fields.map(([name, value]) => `${name} ${value}`).join(', ');
+        ? shown(first![1])
+        : fields.map(([name, value]) => `${name} ${shown(value)}`).join(', ');
     return `${values} (${number(count)}×)`;
   };
   const notable = (heading: string, mark: string, list: Notable[]) => {

@@ -22,6 +22,9 @@ const internal = networkList([
 const has = (list: BlockList, address: string) =>
   list.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
 
+/** Whether an address belongs to no one on the internet. */
+export const isInternal = (address: string) => has(internal, address);
+
 const placeholder = /\b(INT|EXT)-(\d+)\b/g;
 
 export interface Privacy {

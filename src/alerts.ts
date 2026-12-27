@@ -4,7 +4,8 @@ import { compare, keyOf, loadState, nextWindow, type State } from './compare.ts'
 import type { Config } from './config.ts';
 import { knownFilter } from './known.ts';
 import type { Loki } from './loki.ts';
-import { alertMessage, draftReport, type Notable, type Report } from './report.ts';
+import { originsIn } from './origins.ts';
+import { alertMessage, draftReport, type Notable, originsOf, type Report } from './report.ts';
 import { messageOf, type RunOptions, send } from './run.ts';
 import { loadAlerts, saveAlerts, statePath } from './storage.ts';
 import { runQuery } from './summary.ts';
@@ -116,6 +117,7 @@ export function createAlertWatch(
     if (!state) return; // Before the first daily run there is nothing to compare with.
     const { report, sent } = await checkAlerts({ config, loki, now, state, sent: known.sent, log });
     if (report) {
+      if (config.origin.enabled) report.origins = originsOf(report, originsIn(directory));
       log(`New between the daily runs: ${report.alerts.length}`);
       // What nobody has been told yet is found again at the next check.
       if (!(await send(options, report))) return;

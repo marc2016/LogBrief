@@ -108,20 +108,21 @@ report at once.
 
 [`config.example.yaml`](config.example.yaml) explains every setting. In short:
 
-| Section       | What it sets                                                                         |
-| ------------- | ------------------------------------------------------------------------------------ |
-| `source`      | Address of Loki, and lines that must always exist (`heartbeat`)                      |
-| `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count |
-| `field_names` | What the fields are called in the report                                             |
-| `schedule`    | Time, period and time zone                                                           |
-| `watch`       | Checks during the day: how often, new values (`alerts`), missing logs (`silence`)    |
-| `compare`     | For how many days something counts as seen                                           |
-| `known`       | Devices and addresses that are not reported                                          |
-| `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list |
-| `claude`      | Model, language of the report (`de`, `en`) and hints about your network              |
-| `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                      |
-| `web`         | The web interface                                                                    |
-| `storage`     | Where reports are kept and for how long                                              |
+| Section       | What it sets                                                                          |
+| ------------- | ------------------------------------------------------------------------------------- |
+| `source`      | Address of Loki, and lines that must always exist (`heartbeat`)                       |
+| `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count  |
+| `field_names` | What the fields are called in the report                                              |
+| `schedule`    | Time, period and time zone                                                            |
+| `watch`       | Checks during the day: how often, new values (`alerts`), missing logs (`silence`)     |
+| `compare`     | For how many days something counts as seen                                            |
+| `known`       | Devices and addresses that are not reported                                           |
+| `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list  |
+| `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
+| `claude`      | Model, language of the report (`de`, `en`) and hints about your network               |
+| `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                       |
+| `web`         | The web interface                                                                     |
+| `storage`     | Where reports are kept and for how long                                               |
 
 `new: alert` on a count is what puts new values at the very top and sends them
 within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
@@ -130,6 +131,18 @@ the numbers, not by Claude.
 
 Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both
 can also be set in the web interface.
+
+### Country and provider
+
+Next to public addresses, the report and the web interface show the country and the provider,
+for example `203.0.113.7 [Deutschland, Example GmbH]`. LogBrief looks them up itself, in two public
+lists that it downloads from GitHub once a week (about 20 MB, kept in `/data`). Nobody is told
+which addresses you look up. The lists come from
+[ip-location-db](https://github.com/sapics/ip-location-db) and are in the public domain.
+
+The country is an estimate, and with a VPN it is that of the VPN. Claude gets neither, unless you
+set `origin.claude: true`; the address itself stays hidden then as well.
+`origin.enabled: false` turns all of it off.
 
 ## Web interface
 
@@ -179,7 +192,8 @@ files and applies at once.
   runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
   cannot open connections. If you want to enforce it, allow the container only Loki, your
-  delivery, `api.anthropic.com` and, to get Claude Code, `registry.npmjs.org` in your firewall.
+  delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, and for country and
+  provider `github.com` and `release-assets.githubusercontent.com` in your firewall.
 - Only IP addresses are replaced. Host and user names go to Claude if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.

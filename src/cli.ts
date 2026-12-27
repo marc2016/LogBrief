@@ -6,6 +6,7 @@ import { claudeCode } from './claude-code.ts';
 import { type Config, ConfigError } from './config.ts';
 import { channelsOf } from './delivery.ts';
 import { createLoki } from './loki.ts';
+import { updateOrigins } from './origins.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
 import { idle, isAlive, Runs, serve } from './serve.ts';
@@ -96,6 +97,7 @@ async function stayRunning(settings: Settings): Promise<void> {
     // Ahead of the first report. If it fails, the next run tries again and reports it.
     if (config.claude.enabled && secrets.claude)
       claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
+    if (config.origin.enabled) void updateOrigins(config.storage.directory, log);
     const watched = { ...options, loki: impatient() };
     const watchLogs = createLogWatch(watched);
     const watchAlerts = createAlertWatch(watched);

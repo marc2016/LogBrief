@@ -34,6 +34,8 @@ sleep 3
 docker exec "$name" logbrief health
 docker logs "$name" | grep 'Next run'
 docker exec "$name" node -e "fetch('http://127.0.0.1:8080/').then(async (r) => process.exit(r.ok && (await r.text()).includes('LogBrief') ? 0 : 1))"
+echo "- gets the lists for the origin of addresses"
+timeout 300 sh -c "until [ \"\$(docker logs '$name' | grep -c 'Updated the list')\" = 2 ]; do sleep 2; done"
 echo "- gets Claude Code"
 timeout 300 sh -c "until docker logs '$name' | grep 'Claude Code .* is ready'; do sleep 2; done"
 docker exec -e HOME=/tmp "$name" sh -c '/data/claude-code/*/claude --version'

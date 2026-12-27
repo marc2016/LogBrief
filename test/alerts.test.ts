@@ -7,7 +7,7 @@ import { emptyState, remember, saveState, type State } from '../src/compare.ts';
 import { parseConfig, type Secrets } from '../src/config.ts';
 import { LokiError } from '../src/loki.ts';
 import { loadAlerts, statePath } from '../src/storage.ts';
-import { temporary, type FakeLoki, noSeries } from './helpers.ts';
+import { temporary, type FakeLoki, noSeries, placeLists } from './helpers.ts';
 
 const morning = Date.UTC(2026, 0, 2, 7) / 1_000;
 const minute = 60;
@@ -167,6 +167,33 @@ test('what was sent is forgotten like what a daily run has seen', async () => {
     const check = await checkAlerts({ ...quiet, config, loki, state, sent, now });
     assert.deepEqual(portsOf(check), expected);
   }
+});
+
+test('a message has the origin of a new address', async () => {
+  const directory = temporary();
+  const data = join(directory, 'data');
+  const sentTo = join(directory, 'sent');
+  const config = configWith(`
+storage: { directory: ${data} }
+delivery: { file: { directory: ${sentTo} } }`);
+  const secrets: Secrets = {
+    claude: undefined,
+    loki: {},
+    ntfy: undefined,
+    smtp: undefined,
+    webhook: undefined,
+  };
+  const { loki } = lokiWith([['203.0.113.7', morning + hour]]);
+  placeLists(data);
+  saveState(statePath(data), seen(['443']));
+  await createAlertWatch({ config, secrets, loki, log: () => {}, deliveryWaits: [] })(
+    morning + hour,
+  );
+  const [file] = readdirSync(sentTo);
+  assert.match(
+    readFileSync(join(sentTo, file!), 'utf8'),
+    /! 203\.0\.113\.7 \[Netherlands, Example/,
+  );
 });
 
 test('sent on the configured ways, again if it did not arrive, and not after a restart', async () => {

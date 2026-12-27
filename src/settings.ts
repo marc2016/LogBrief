@@ -132,6 +132,8 @@ export const sections = {
           options: ['all', 'public', 'private', 'none', 'list'],
         },
         { path: 'privacy.keep', kind: 'list' },
+        { path: 'origin.enabled', kind: 'switch' },
+        { path: 'origin.claude', kind: 'switch' },
       ],
       secrets: [],
     },

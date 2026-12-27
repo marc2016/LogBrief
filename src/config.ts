@@ -158,6 +158,14 @@ const schema = z
         keep: z.array(network).default([]),
       })
       .prefault({}),
+    // Country and provider of public addresses, from lists that are downloaded once a week.
+    origin: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        // Whether Claude gets them, also for addresses that it does not get to see.
+        claude: z.boolean().default(false),
+      })
+      .prefault({}),
     claude: z
       .strictObject({
         enabled: z.boolean().default(true),

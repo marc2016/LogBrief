@@ -11,7 +11,7 @@ import { Runs } from '../src/serve.ts';
 import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { Settings } from '../src/settings.ts';
 import { createHandler } from '../src/web.ts';
-import { noSeries, temporary } from './helpers.ts';
+import { noSeries, temporary, placeLists } from './helpers.ts';
 
 const nbsp = '\u00a0';
 const evil = '<script>alert(1)</script>';
@@ -62,6 +62,7 @@ async function open(
     outage?: number;
     runs?: Runs;
     alerts?: AlertState['alerts'];
+    lists?: boolean;
   } = {},
 ) {
   const directory = temporary();
@@ -80,6 +81,7 @@ storage: { directory: ${directory} }
 web: {}
 `,
   );
+  if (options.lists) placeLists(directory);
   const env = { ANTHROPIC_API_KEY: 'k', WEB_PASSWORD: options.password };
   const settings = new Settings(path, env);
   for (const one of options.reports ?? []) saveReport(directory, one);
@@ -385,4 +387,22 @@ test('the logs have a graph of all matching lines', async (context) => {
   const without = await failing('/logs');
   assert.match(without.body, /1 Zeilen/);
   assert.doesNotMatch(without.body, /slow|<details/);
+});
+
+test('country and provider are next to public addresses, also in older reports', async (context) => {
+  const older = report();
+  older.sections[0]!.counts[0]!.entries = [
+    { fields: [['Quelle', '203.0.113.7']], count: 3, isNew: false },
+    { fields: [['Quelle', '192.168.1.5']], count: 2, isNew: false },
+  ];
+  const get = await open(context, {
+    lists: true,
+    reports: [older],
+    lines: async () => [{ time: created, labels: { src: '203.0.113.7' }, text: 'x' }],
+  });
+  for (const path of ['/', '/logs']) {
+    const { body } = await get(path);
+    assert.ok(body.includes('Niederlande, Example &lt;b&gt;Hosting&lt;/b&gt; B.V.'), path);
+    assert.ok(!body.includes('Vereinigte Staaten'));
+  }
 });
