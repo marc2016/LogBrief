@@ -1,0 +1,88 @@
+# LogBrief for the access logs of Nginx Proxy Manager. Copy to config.yaml and adapt it, or
+# take over only the queries and field names into a configuration that you already have.
+
+source:
+  url: http://loki:3100
+  heartbeat: '{job="npm"}'
+  # Must not be higher than max_query_series in Loki, which is 500 if not set there.
+  max_series: 500
+
+# The expressions start at the beginning of the line and stop before the browser name, which
+# the visitor chooses and could use to fake an address or a status.
+queries:
+  # Who reached which service.
+  - name: npm-visits
+    title: Zugriffe über den Proxy
+    logql: '{job="npm", filename=~".*/proxy-host-.*"} |~ `^\[[^\]]+\] ([A-Z0-9,:-]+ )+[123]\d\d - `'
+    parse:
+      regex: '^\[[^\]]+\] (?:[A-Z0-9,:-]+ )+\d{3} - \S+ \S+ (?P<host>\S+) "[^"]*" \[Client (?P<client>[^\]]+)\]'
+    count:
+      - by: [host, client]
+        title: Wer war wo
+        top: 30
+      - by: [host]
+        title: Dienst
+
+  # Wrong passwords, forbidden pages and scanners that try addresses that do not exist.
+  - name: npm-refused
+    title: Vom Proxy oder Dienst abgewiesen
+    logql: '{job="npm", filename=~".*/proxy-host-.*"} |~ `^\[[^\]]+\] ([A-Z0-9,:-]+ )+4\d\d - `'
+    parse:
+      regex: '^\[[^\]]+\] (?:[A-Z0-9,:-]+ )+(?P<status>\d{3}) - \S+ \S+ (?P<host>\S+) "[^"]*" \[Client (?P<client>[^\]]+)\]'
+    count:
+      - by: [host, status]
+        title: Dienst und Status
+        new: ignore
+      - by: [client]
+        new: ignore # other scanners every day
+
+  # Ports that the proxy passes on without looking inside (streams). One line per connection,
+  # written when it ends, with its duration.
+  - name: npm-streams
+    title: Verbindungen über Streams
+    logql: '{job="npm", filename=~".*/stream-.*"}'
+    parse:
+      regex: '^\[[^\]]+\] \[Client (?P<client>[^\]]+):\d+\] \S+ \d+ \d+ \d+ [\d.]+ \[Sent-to (?P<target>[^\]]+)\]'
+    count:
+      - by: [target, client]
+        title: Wer war wo
+        top: 30
+
+field_names:
+  host: Dienst
+  client: Von
+  status: Status
+  target: Ziel
+
+schedule:
+  time: '07:00'
+  period: 24h
+  timezone: Europe/Berlin
+
+compare:
+  # Who was there within the last seven days is not marked as new again.
+  remember_days: 7
+
+known: []
+  # - label: Eigene Geräte im Heimnetz
+  #   match: { client: 192.168.1.0/24 }
+  #   queries: [npm-visits, npm-refused]
+
+privacy:
+  replace: all
+
+claude:
+  model: sonnet
+  language: de
+  hints: |
+    Die Logs mit npm im Namen stammen vom Nginx Proxy Manager, über den Dienste im Heimnetz
+    von außen erreichbar sind.
+
+# All optional. Without one, the reports are only in the web interface.
+delivery:
+  # pushover: {} # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # ntfy: # NTFY_TOPIC in .env
+  #   server: https://ntfy.sh
+
+web:
+  port: 8080

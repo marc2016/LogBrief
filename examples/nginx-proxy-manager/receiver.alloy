@@ -1,0 +1,43 @@
+// For the Alloy on the machine with Loki: add this to its config.alloy. It only takes logs.
+// Who can reach this port can deliver lines, but read nothing, unlike with the port of Loki.
+
+loki.source.api "npm" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3500
+  }
+  use_incoming_timestamp = true
+  forward_to             = [loki.process.npm.receiver]
+}
+
+loki.process "npm" {
+  // Whatever the sender claims, its lines are those of the proxy and never those of the
+  // firewall.
+  stage.label_keep {
+    values = ["filename"]
+  }
+  stage.static_labels {
+    values = { job = "npm" }
+  }
+
+  // The time in the line counts, also for lines that arrive late.
+  stage.regex {
+    expression = "^\\[(?P<time>[^\\]]+)\\]"
+  }
+  stage.timestamp {
+    source = "time"
+    format = "02/Jan/2006:15:04:05 -0700"
+  }
+  // Loki refuses what is older than a week. That concerns only the very first start.
+  stage.drop {
+    older_than          = "160h"
+    drop_counter_reason = "too_old"
+  }
+  forward_to = [loki.write.npm.receiver]
+}
+
+loki.write "npm" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

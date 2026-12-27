@@ -1,0 +1,3 @@
+- [x] 1.1 Collector, receiver and queries
+- [x] 1.2 Try it with Nginx, Alloy and Loki: outage, rotation, forged lines
+- [x] 1.3 README and test of the configuration
