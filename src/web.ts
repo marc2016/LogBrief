@@ -1,11 +1,17 @@
-// A small web interface to look things up: the last report, older ones and the logs.
-// It only shows, except for the button that starts a report. Everything from logs is escaped, and the pages
+// A small web interface: the last report, older ones, the logs and the settings. It changes
+// nothing but the settings, and starts reports. Everything from logs is escaped, and the pages
 // allow no scripts at all.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type RequestListener,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import { clean } from './clean.ts';
-import { type Config, queryFields } from './config.ts';
+import { queryFields } from './config.ts';
 import { type Html, html } from './html.ts';
 import type { LokiLines } from './loki.ts';
 import {
@@ -19,14 +25,15 @@ import {
 } from './report.ts';
 import { nextRun } from './schedule.ts';
 import type { Runs } from './serve.ts';
+import type { Settings } from './settings.ts';
+import { createSettingsPages } from './settings-page.ts';
 import { listReports, loadAlerts, loadOutage, readReport } from './storage.ts';
 import { linesQuery, quote } from './summary.ts';
 import { texts } from './texts.ts';
 import * as ui from './ui.ts';
 
 export interface WebOptions {
-  config: Config;
-  password?: string | undefined;
+  settings: Settings;
   loki: LokiLines;
   /** Without it there is no button to start a report. */
   runs?: Pick<Runs, 'busy' | 'request'>;
@@ -42,17 +49,24 @@ const reloadAfter = 5;
 
 class NotFound extends Error {}
 
+// Other web pages can send forms here, but cannot read this. It stays the same when the
+// settings change, so that open pages keep working.
+const token = randomBytes(32).toString('base64url');
+
 /** The fields of a sent form; undefined if it is far bigger than ours. */
 async function readForm(request: IncomingMessage): Promise<URLSearchParams | undefined> {
   let text = '';
   for await (const chunk of request) {
     text += String(chunk);
-    if (text.length > 1_000) return undefined;
+    if (text.length > 500_000) return undefined;
   }
   return new URLSearchParams(text);
 }
 
-export function createWeb({ config, password, loki, runs, now }: WebOptions): Server {
+/** Answers the requests with the settings as they are now. */
+export function createHandler({ settings, loki, runs, now }: WebOptions): RequestListener {
+  const { config, secrets } = settings;
+  const password = secrets.web?.password;
   const { language } = config.claude;
   const t = texts[language];
   const w = t.web;
@@ -64,9 +78,6 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       signDisplay: 'always',
     });
   const directory = config.storage.directory;
-
-  // Other web pages can send forms here, but cannot read this.
-  const token = randomBytes(32).toString('base64url');
 
   function page(title: string, path: string, content: Html, reload = false): Html {
     const link = (href: string, name: string) => ui.navLink(href, name, href === path);
@@ -93,6 +104,11 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
               >
               <nav class="flex items-center gap-1">
                 ${link('/', w.current)}${link('/reports', w.reports)}${link('/logs', w.logs)}
+                ${ui.navLink(
+                  '/settings',
+                  html`${ui.icon('settings')}<span class="sr-only">${t.settings.title}</span>`,
+                  path === '/settings',
+                )}
               </nav>
             </div>
           </header>
@@ -102,6 +118,8 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
         </body>
       </html>`;
   }
+
+  const settingsPages = createSettingsPages(settings, token);
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
@@ -152,7 +170,7 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
   }
 
   function starter(busy: boolean): Html | false {
-    if (!runs) return false;
+    if (!runs || settings.problems.length > 0) return false;
     if (busy)
       return html`<p class="flex items-center gap-2 text-sm font-medium" role="status">
         ${ui.icon('loader-circle', 'size-4 motion-safe:animate-spin')}${w.making}
@@ -453,7 +471,7 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       return page(
         w.current,
         path,
-        html`${warning || ''}${notable(w.newSince, 'attention', alerts)}${
+        html`${settingsPages.waiting()}${warning || ''}${notable(w.newSince, 'attention', alerts)}${
           report
             ? reportView(report, next, starter(busy))
             : ui.card(
@@ -467,6 +485,8 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
         busy,
       );
     }
+    const settingsPage = settingsPages.show(path, url.searchParams.has('saved'));
+    if (settingsPage) return page(settingsPage.title, '/settings', settingsPage.content);
     if (path === '/reports') return page(w.reports, path, reports());
     if (path === '/logs') return page(w.logs, path, await logs(url.searchParams));
     const name = /^\/reports\/([\d_-]+)$/.exec(path)?.[1];
@@ -499,8 +519,11 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       response.writeHead(status, { 'content-type': `${type}; charset=utf-8` });
       response.end(request.method === 'HEAD' ? undefined : body);
     };
-    const starting = runs && request.method === 'POST' && request.url === '/run';
-    if (!starting && request.method !== 'GET' && request.method !== 'HEAD') {
+    const address = request.url ?? '';
+    const starting = runs && address === '/run';
+    const sent =
+      request.method === 'POST' && (starting || (password && settingsPages.takes(address)));
+    if (!sent && request.method !== 'GET' && request.method !== 'HEAD') {
       response.setHeader('allow', 'GET, HEAD');
       return send(405, 'text/plain', 'Only GET');
     }
@@ -508,12 +531,20 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
       response.setHeader('www-authenticate', 'Basic realm="LogBrief", charset="UTF-8"');
       return send(401, 'text/plain', 'Password needed');
     }
-    if (starting) {
-      const given = (await readForm(request))?.get('token') ?? '';
-      if (!timingSafeEqual(digest(given), digest(token)))
+    if (sent) {
+      const form = await readForm(request);
+      const given = form?.get('token') ?? '';
+      if (!form || !timingSafeEqual(digest(given), digest(token)))
         return send(403, 'text/html', page('403', '', message(w.outdated)).text);
-      runs.request(clock());
-      response.writeHead(303, { location: '/' });
+      let location = '/';
+      if (starting) runs.request(clock());
+      else {
+        const result = settingsPages.take(address, form);
+        if ('content' in result)
+          return send(422, 'text/html', page(result.title, '/settings', result.content).text);
+        location = result.location;
+      }
+      response.writeHead(303, { location });
       response.end();
       return;
     }
@@ -530,18 +561,18 @@ export function createWeb({ config, password, loki, runs, now }: WebOptions): Se
     }
   }
 
-  return createServer((request, response) => {
+  return (request, response) => {
     handle(request, response).catch((error: unknown) => {
       console.error(`${new Date().toISOString()} Web interface: ${(error as Error).stack}`);
       if (!response.headersSent) response.writeHead(500, { 'content-type': 'text/plain' });
       response.end('Error, see the log of LogBrief');
     });
-  });
+  };
 }
 
 /** Starts listening, and fails if the port is taken. */
-export async function startWeb(options: WebOptions, port: number): Promise<Server> {
-  const server = createWeb(options);
+export async function startWeb(handler: RequestListener, port: number): Promise<Server> {
+  const server = createServer(handler);
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, resolve);

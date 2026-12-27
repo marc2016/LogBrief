@@ -58,3 +58,13 @@ time, and SHALL keep to the daily time.
 
 - **WHEN** a report is asked for while one is being made or within a minute after its start
 - **THEN** no further one is made
+
+### Requirement: New settings while running
+
+Settings from the web interface SHALL apply without a restart. A run that is being made SHALL
+finish first, and new settings alone SHALL NOT cause a report.
+
+#### Scenario: An earlier time
+
+- **WHEN** at 12:00 the time is changed from 07:00 to 08:00
+- **THEN** the next report comes at 08:00 the next day

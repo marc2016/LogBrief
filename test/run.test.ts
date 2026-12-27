@@ -207,6 +207,31 @@ test('serving runs on time, makes up for a missed run and repeats what was not s
   assert.deepEqual(ran, [start + 2 * day, start + 2 * day + 3_600, start + 2 * day + 3_600 + 900]);
 });
 
+test('new settings while serving are no missed run', async () => {
+  const { config, options } = setUp();
+  await runOnce(options(start, lokiWith(['443'])));
+  const { report } = await runOnce({ ...options(start, lokiWith([])), dryRun: true });
+  let time = start + 2 * day;
+  const ran: number[] = [];
+  const stop = new AbortController();
+  await serve({
+    config,
+    makeUp: false,
+    signal: stop.signal,
+    log: () => {},
+    clock: () => time,
+    wait: async (milliseconds) => {
+      time += milliseconds / 1_000;
+    },
+    run: async (now) => {
+      ran.push(now);
+      stop.abort();
+      return { report, arrived: true };
+    },
+  });
+  assert.deepEqual(ran, [start + 2 * day + 3_600]);
+});
+
 /** Lets the service run until the clock shows `end`, with a request at each of these times. */
 async function serveUntil(end: number, asked: number[], arrived: (now: number) => boolean) {
   const { config } = setUp('schedule: { timezone: UTC }');

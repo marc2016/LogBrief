@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AlertState } from '../src/alerts.ts';
-import { parseConfig } from '../src/config.ts';
 import type { LokiLines } from '../src/loki.ts';
 import type { Report } from '../src/report.ts';
 import { Runs } from '../src/serve.ts';
 import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
-import { createWeb } from '../src/web.ts';
+import { Settings } from '../src/settings.ts';
+import { createHandler } from '../src/web.ts';
 import { temporary } from './helpers.ts';
 
 const nbsp = '\u00a0';
@@ -61,7 +64,10 @@ async function open(
   } = {},
 ) {
   const directory = temporary();
-  const config = parseConfig(`
+  const path = join(directory, 'config.yaml');
+  writeFileSync(
+    path,
+    `
 source: { url: 'http://loki:3100', heartbeat: '{job="fw"}' }
 watch: { silence: 1h }
 queries:
@@ -71,18 +77,20 @@ schedule: { timezone: Europe/Berlin }
 claude: { language: de }
 storage: { directory: ${directory} }
 web: {}
-`);
+`,
+  );
+  const env = { ANTHROPIC_API_KEY: 'k', WEB_PASSWORD: options.password };
+  const settings = new Settings(path, env);
   for (const one of options.reports ?? []) saveReport(directory, one);
-  if (options.alerts)
-    saveAlerts(config.storage.directory, { version: 1, sent: {}, alerts: options.alerts });
+  if (options.alerts) saveAlerts(directory, { version: 1, sent: {}, alerts: options.alerts });
   if (options.outage) saveOutage(directory, { since: options.outage });
-  const server = createWeb({
-    config,
-    password: options.password,
+  const handler = createHandler({
+    settings,
     loki: { lines: options.lines ?? (async () => []) },
     ...(options.runs && { runs: options.runs }),
     now: () => created + 3_600,
-  }).listen(0, '127.0.0.1');
+  });
+  const server = createServer(handler).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   context.after(() => server.close());
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
