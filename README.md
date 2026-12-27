@@ -33,6 +33,10 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
   Loki, Alloy and a Grafana dashboard
 - [`examples/nginx-proxy-manager/`](examples/nginx-proxy-manager/): who reached which service
   through the reverse proxy, also if it runs on another machine
+- [`examples/pi-hole/`](examples/pi-hole/): which devices ask, what is blocked, and what Pi-hole
+  complains about
+- [`examples/home-assistant/`](examples/home-assistant/): refused logins, banned addresses and
+  errors
 - [`examples/generic/`](examples/generic/): a start for other logs
 
 ## How it works
@@ -65,7 +69,8 @@ bash install.sh
 
 The script asks for everything in a menu, in German or English, writes `.env` and
 `config.yaml`, and starts LogBrief with Docker Compose. It sets up either everything
-for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs.
+for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs, with
+the queries of one of the examples.
 If Docker is missing on Linux, it offers to install it. Run it again to see a trial report, to
 change settings or to update.
 
@@ -86,7 +91,7 @@ curl -fsSL $from/config.example.yaml -o config.yaml
 curl -fsSL $from/.env.example -o .env && chmod 600 .env
 ```
 
-For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
+For one of the examples, take its `config.example.yaml` as `config.yaml`.
 
 1. Create a token with `claude setup-token` on a machine with Claude Code and put it into
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
