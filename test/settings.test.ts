@@ -78,7 +78,10 @@ test('a mistake saves nothing', () => {
   assert.match(wrong('schedule', { 'storage.keep_days': 'x' }), /^storage\.keep_days/);
   assert.match(wrong('queries', { queries: '- name: a\n  logql: x\n  nope: 1' }), /line 1\).*nope/);
   assert.match(wrong('queries', { queries: 'a: [' }), /^queries \(web interface\): /);
-  assert.match(wrong('queries', { queries: '' }), /^queries.*is missing/);
+  assert.match(
+    wrong('queries', { queries: '', 'templates.shown': 'ipfire' }),
+    /^queries.*is missing, and templates.detect is off/,
+  );
   assert.match(wrong('delivery', { 'delivery.pushover': 'true' }), /PUSHOVER_TOKEN is missing/);
   assert.ok(!existsSync(kept));
   assert.equal(settings.config.schedule.time, '07:00');

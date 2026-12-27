@@ -271,9 +271,9 @@ export const toggle = (name: string, on: boolean, more: Html | false = false) =>
     ${more}
   />`;
 
-export const select = (name: string, options: Html[]) =>
+export const select = (name: string, options: Html[], more: Html | false = false) =>
   html`<span class="relative">
-    <select name="${name}" class="appearance-none pr-9 ${field}">
+    <select name="${name}" class="appearance-none pr-9 ${field}" ${more}>
       ${options}
     </select>
     <span

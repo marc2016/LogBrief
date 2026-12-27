@@ -1,0 +1,5 @@
+- [x] 1.1 Find bursts between the daily runs and send each once a day, with tests
+- [x] 1.2 Show them in the message and on the start page, in German and English
+- [x] 1.3 Keep private fields from Claude, with tests
+- [x] 1.4 The example for Nextcloud and SSH, tried with a real sshd, Alloy and Loki
+- [x] 1.5 README and example configuration

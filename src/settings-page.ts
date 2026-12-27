@@ -1,9 +1,16 @@
 // The pages that change the settings: a list of topics, and a form for each of them.
 import { parse } from 'yaml';
-import { type Config, ConfigError, type SecretName, secretNames } from './config.ts';
+import {
+  type Config,
+  ConfigError,
+  fieldName,
+  type Known,
+  queryFields,
+  type SecretName,
+  secretNames,
+} from './config.ts';
 import { type Channel, channelsOf, deliver } from './delivery.ts';
 import { type Html, html } from './html.ts';
-import { fieldName } from './known-page.ts';
 import { fetchLogo, hasLogo, type LogoError, logoAddresses } from './logos.ts';
 import { testMessage } from './report.ts';
 import { catalog, mayBeService, servicesIn } from './services.ts';
@@ -16,8 +23,11 @@ import {
   sectionNames,
   sentText,
   type Settings,
+  templateOn,
+  templateUse,
 } from './settings.ts';
 import { listReports, readReport } from './storage.ts';
+import type { TemplateQuery, TemplateView } from './templates.ts';
 import { texts } from './texts.ts';
 import * as ui from './ui.ts';
 
@@ -53,11 +63,17 @@ export interface SettingsPages {
 
 const adoptPath = '/settings/adopt';
 const removePath = '/settings/known/remove';
+const searchPath = '/settings/queries/search';
 /** How many reports are searched for services, and how many of these are listed at most. */
 const [searched, listed] = [5, 60];
 const mono = 'font-mono leading-5';
 
-export function createSettingsPages(settings: Settings, token: string): SettingsPages {
+/** @param search looks for logs that templates are for, and tells what was added */
+export function createSettingsPages(
+  settings: Settings,
+  token: string,
+  search: () => Promise<string[]>,
+): SettingsPages {
   const { config } = settings;
   const { language } = config.claude;
   const { settings: t, known: k } = texts[language];
@@ -260,10 +276,117 @@ export function createSettingsPages(settings: Settings, token: string): Settings
     </div>`;
   }
 
+  /** The queries that LogBrief brings along, each with what it is used for. */
+  function templatesView(text: string, problems: string[]): Html {
+    const { templates: words } = t;
+    const set = (parse(text) ?? {}) as Partial<Config['templates']>;
+    const off = new Set(set.off);
+    const views = settings.templates;
+    const found = views.filter(({ queries }) => queries.some(({ use }) => use !== 'missing'));
+    const missing = views.filter((view) => !found.includes(view));
+    const titles = (wanted: string) =>
+      found
+        .flatMap(({ queries }) => queries.filter(({ use }) => use === wanted))
+        .map(({ query }) => query.title ?? query.name)
+        .join(', ');
+    const [copies, owns] = [titles('copy'), titles('own')];
+
+    const queryView = ({ query, use }: TemplateQuery) => {
+      const { name, title = name, count } = query;
+      const withClaude = query.claude && config.claude.enabled;
+      const uses = withClaude ? ['on', 'report', 'off'] : ['on', 'off'];
+      const chosen = off.has(name)
+        ? 'off'
+        : withClaude && set.without_claude?.includes(name)
+          ? 'report'
+          : 'on';
+      const label = (one: string) =>
+        one === 'off' ? words.off : one === 'on' && withClaude ? words.on : words.report;
+      const counted = count.map(
+        (one) => one.title ?? one.by.map((by) => fieldName(config, query, by)).join(', '),
+      );
+      return html`<li class="grid items-center gap-2 py-3 sm:grid-cols-[1fr_13rem] sm:gap-4">
+        <span class="grid min-w-0 gap-0.5 text-sm">
+          <span class="font-medium wrap-anywhere">${title}</span>
+          <span class="text-muted-foreground wrap-anywhere">${counted.join(' · ')}</span>
+        </span>
+        ${
+          use === 'own' || use === 'missing'
+            ? html`<span>${ui.badge(words[use])}${keep(name)}</span>`
+            : ui.select(
+                templateUse(name),
+                uses.map(
+                  (one) =>
+                    html`<option value="${one}" ${one === chosen && html` selected`}>
+                      ${label(one)}
+                    </option>`,
+                ),
+                html` aria-label="${title}: ${words.title}"`,
+              )
+        }
+      </li>`;
+    };
+    /** Keeps what is set for a query that has no choice on the page. */
+    const keep = (name: string) => {
+      const use = off.has(name) ? 'off' : set.without_claude?.includes(name) ? 'report' : '';
+      return use && html`<input type="hidden" name="${templateUse(name)}" value="${use}" />`;
+    };
+    const templateView = ({ id, title, hints, queries }: TemplateView) =>
+      html`<section class="group/template border-t pt-5">
+        <input type="hidden" name="templates.shown" value="${id}" />
+        <label class="flex items-center justify-between gap-4 font-semibold"
+          >${title}${ui.toggle(templateOn(id), !off.has(id), html` data-template`)}</label
+        >
+        <div class="hidden group-has-[[data-template]:checked]/template:block">
+          <ul class="mt-2 divide-y">
+            ${queries.map(queryView)}
+          </ul>
+          ${
+            hints &&
+            config.claude.enabled &&
+            html`<details class="mt-1 text-sm text-muted-foreground">
+              <summary
+                class="w-fit cursor-pointer rounded-sm py-1 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                ${words.hints}
+              </summary>
+              <p class="mt-1 leading-snug">${hints}</p>
+            </details>`
+          }
+        </div>
+      </section>`;
+    return html`<div class="group/templates grid gap-5">
+      <div class="grid gap-2">
+        <label class="flex items-center justify-between gap-4 font-semibold"
+          >${words.detect}${ui.toggle('templates.detect', set.detect !== false, html` data-detect`)}</label
+        >
+        ${note(words.note)} ${problems.map((one) => note(one, true))}
+      </div>
+      <div class="hidden gap-5 group-has-[[data-detect]:checked]/templates:grid">
+        ${found.map(templateView)}
+        ${missing.map(
+          ({ id, queries }) =>
+            html`<input type="hidden" name="templates.shown" value="${id}" />${
+                !off.has(id) && html`<input type="hidden" name="${templateOn(id)}" value="true" />`
+              }${queries.map(({ query }) => keep(query.name))}`,
+        )}
+        ${
+          (missing.length > 0 || copies || owns) &&
+          html`<div class="grid gap-2 border-t pt-5">
+            ${copies && note(words.copies(copies))} ${owns && note(words.owns(owns))}
+            ${missing.length > 0 && note(words.notFound(missing.map(({ title }) => title).join(', ')))}
+          </div>`
+        }
+        <div>${ui.quietButton(words.search, html`formaction="${searchPath}"`)}</div>
+      </div>
+    </div>`;
+  }
+
   function fieldView(field: Field, refused: Refused | undefined): Html {
     const text = (refused?.form && sentText(field, refused.form)) ?? settings.text(field);
     const problems = problemsOf(field.path, refused);
     if (field.kind === 'services') return servicesView(field, text, problems);
+    if (field.kind === 'templates') return templatesView(text, problems);
     const [label = field.path, hint] = t.fields[field.path] ?? [];
     if (field.kind === 'switch')
       return html`<label class="flex items-center justify-between gap-4 text-sm font-medium"
@@ -336,6 +459,11 @@ export function createSettingsPages(settings: Settings, token: string): Settings
   /** All known entries, each with a button to remove it. */
   function knownList(): Html | false {
     const { known } = config;
+    const queryWith = (entry: Known, field: string) =>
+      config.queries.find(
+        (query) =>
+          (entry.queries?.includes(query.name) ?? true) && queryFields(query).includes(field),
+      );
     const titleOf = (name: string) =>
       config.queries.find((query) => query.name === name)?.title ?? name;
     return (
@@ -349,7 +477,8 @@ export function createSettingsPages(settings: Settings, token: string): Settings
                 ${Object.entries(entry.match).map(
                   ([field, values]) =>
                     html`<span class="text-sm wrap-anywhere text-muted-foreground"
-                      >${fieldName(config, field)}: ${values.join(', ')}</span
+                      >${fieldName(config, queryWith(entry, field), field)}:
+                      ${values.join(', ')}</span
                     >`,
                 )}
                 ${
@@ -384,7 +513,27 @@ export function createSettingsPages(settings: Settings, token: string): Settings
       const message = testMessage(settings.config, Math.floor(Date.now() / 1_000));
       error = (await deliver(message, only, settings.secrets, []))[0]?.error;
     }
-    return { ...sectionPage('delivery', false, undefined, { channel, error }), status: 200 };
+    return {
+      ...sectionPage('delivery', false, undefined, testedView({ channel, error })),
+      status: 200,
+    };
+  }
+
+  /** Looks for logs with what is saved. */
+  async function searchLogs(): Promise<Page> {
+    const { templates: words } = t;
+    let result: Html;
+    try {
+      const added = await search();
+      result =
+        added.length > 0
+          ? ui.alert('ok', words.found(added.join(', ')), html``)
+          : ui.alert('ok', words.nothing, html``);
+    } catch (error) {
+      const { message } = error as Error;
+      result = ui.alert('failed', words.failed, html`<p class="wrap-anywhere">${message}</p>`);
+    }
+    return { ...sectionPage('queries', false, undefined, result), status: 200 };
   }
 
   function testedView({ channel, error }: Tested): Html {
@@ -398,7 +547,7 @@ export function createSettingsPages(settings: Settings, token: string): Settings
     section: SectionName,
     saved: boolean,
     refused?: Refused,
-    tested?: Tested,
+    result?: Html,
   ): Page {
     const [title, description] = t.sections[section];
     const groups = groupsOf(section);
@@ -419,8 +568,7 @@ export function createSettingsPages(settings: Settings, token: string): Settings
         class="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
         >${ui.icon('arrow-left')}${t.back}</a
       >
-      ${heading(title, description)} ${saved && ui.alert('ok', t.saved, html``)}
-      ${tested && testedView(tested)}
+      ${heading(title, description)} ${saved && ui.alert('ok', t.saved, html``)} ${result}
       ${
         refused &&
         ui.alert(
@@ -434,8 +582,8 @@ export function createSettingsPages(settings: Settings, token: string): Settings
       <form method="post" action="/settings/${section}" class="grid gap-4 sm:gap-6">
         ${hidden}
         ${
-          // The return key presses the first button, which must not be one that sends a test.
-          section === 'delivery' && html`<button hidden></button>`
+          // The return key presses the first button, which must not be one that does more than save.
+          (section === 'delivery' || section === 'queries') && html`<button hidden></button>`
         }
         ${groups.map((group) => groupView(group, refused))}
         <div>${ui.button(t.save)}</div>
@@ -480,7 +628,7 @@ export function createSettingsPages(settings: Settings, token: string): Settings
           ? t.options[privacy.replace]!
           : privacy.replace.join(', ');
       case 'queries':
-        return queries.map(({ name, title }) => title ?? name).join(', ');
+        return queries.map(({ name, title }) => title ?? name).join(', ') || t.entries(0);
       case 'source':
         return source.url;
       case 'access':
@@ -594,12 +742,13 @@ docker compose up -d --force-recreate logbrief</pre>`,
     takes: (path) =>
       path === adoptPath ||
       path === removePath ||
+      path === searchPath ||
       sectionAt(path) !== undefined ||
       resetAt(path) !== undefined ||
       testAt(path) !== undefined,
     show(path, saved) {
       // A browser may ask for the address of a test again, which only shows the page.
-      const section = testAt(path) ? 'delivery' : sectionAt(path);
+      const section = testAt(path) ? 'delivery' : path === searchPath ? 'queries' : sectionAt(path);
       if (path !== '/settings' && !section) return undefined;
       if (!settings.secrets.web) return locked();
       return section ? sectionPage(section, saved) : overview(saved);
@@ -616,7 +765,11 @@ docker compose up -d --force-recreate logbrief</pre>`,
         return sectionPage('known', false, { problems });
       }
       const tested = testAt(path);
-      const section = tested ? 'delivery' : (sectionAt(path) ?? resetAt(path));
+      const section = tested
+        ? 'delivery'
+        : path === searchPath
+          ? 'queries'
+          : (sectionAt(path) ?? resetAt(path));
       try {
         if (!section) settings.adopt();
         else if (resetAt(path)) settings.reset(section);
@@ -630,6 +783,7 @@ docker compose up -d --force-recreate logbrief</pre>`,
         return sectionPage(section, false, resetAt(path) ? { problems } : { form, problems });
       }
       if (tested && settings.config.delivery[tested.channel as Channel]) return test(tested);
+      if (path === searchPath && settings.config.templates.detect) return searchLogs();
       return { location: `${section ? `/settings/${section}` : '/settings'}?saved` };
     },
   };

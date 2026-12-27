@@ -38,7 +38,7 @@ fresh() {
   mkdir -p "$work/copy"
   cp -R "$root/install.sh" "$root/compose.yaml" "$root/.env.example" "$root/config.example.yaml" "$work/copy"
   mkdir "$work/copy/examples"
-  cp -R "$root/examples/generic" "$root/examples/ipfire" "$work/copy/examples"
+  cp -R "$root"/examples/* "$work/copy/examples"
   rm -f "$work"/copy/examples/*/.env "$work"/copy/examples/*/config.yaml
 }
 
@@ -134,17 +134,31 @@ fi
 
 echo "# Other logs, by webhook"
 fresh
-install '1221http://loki.example:3100\n11tok\n4https://example.org/hook?a=1&b=2\n\n121' || cat "$work/output"
+install '1251http://loki.example:3100\n11tok\n4https://example.org/hook?a=1&b=2\n\n121' || cat "$work/output"
 check "LogBrief accepts the files" valid "$copy"
 check "waits for the queries to be adapted" not called 'compose up -d'
+
+echo "# The examples for single services"
+number=2
+for example in nginx-proxy-manager pi-hole home-assistant; do
+  fresh
+  # Language 1, setup 2, the example, Loki 1, login 1, Claude 1 + token, not sent 5, time 1,
+  # web 2, later 1
+  install "12${number}1http://loki.example:3100\\n11tok\\n5121" || cat "$work/output"
+  check "LogBrief accepts the files for $example" valid "$copy"
+  check "its queries" cmp -s <(sed -n '/^queries:/,/^field_names:/p' "$copy/config.yaml") \
+    <(sed -n '/^queries:/,/^field_names:/p' "$root/examples/$example/config.example.yaml")
+  check "says how the logs get into Loki" shown "/examples/$example"
+  number=$((number + 1))
+done
 
 echo "# By Pushover, then not at all"
 fresh
 app=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 user=uuuuuuuuuuuuuuuuuuuuuuuuuuuuuu
-# Language 1, setup 2, other logs 2, Loki 1, login 1, Claude 1 + token, Pushover 1 + token +
+# Language 1, setup 2, other logs 5, Loki 1, login 1, Claude 1 + token, Pushover 1 + token +
 # user key, time 1, web 2, later 1
-install "1221http://loki.example:3100\\n11tok\\n1$app\\n$user\\n121" || cat "$work/output"
+install "1251http://loki.example:3100\\n11tok\\n1$app\\n$user\\n121" || cat "$work/output"
 check "LogBrief accepts the files" valid "$copy"
 check "Pushover" grep -qx '  pushover: {}' "$copy/config.yaml"
 check "token of the application" grep -qx "PUSHOVER_TOKEN=$app" "$copy/.env"

@@ -86,3 +86,22 @@ test('the state survives on disk, and a broken one is noticed', () => {
   writeFileSync(path, '{"version":1');
   assert.throws(() => loadState(path));
 });
+
+test('with newBy, the other fields may change, and the values can be remembered for longer', () => {
+  const devices = (end: number, ...entries: [ip: string, mac: string][]): QueryResult => {
+    const one = result(end);
+    const values = entries.map((entry) => ({ values: entry, count: 1 }));
+    one.counts = [
+      { ...one.counts[0]!, by: ['ip', 'mac'], newBy: ['mac'], rememberDays: 365, entries: values },
+    ];
+    return one;
+  };
+  let state = remember(emptyState(), [devices(10 * day, ['.5', 'aa'])], 0);
+  state = remember(state, [devices(11 * day)], 0);
+  // Away for a month, and back with another address.
+  const later = devices(40 * day, ['.6', 'aa'], ['.7', 'bb'], ['.8', 'bb']);
+  assert.deepEqual(newOnes(state, later, 0), ['.7']);
+  assert.deepEqual(newOnes(state, devices(400 * day, ['.5', 'aa'])), []);
+  state = remember(state, [devices(400 * day)], 0);
+  assert.deepEqual(newOnes(state, devices(401 * day, ['.5', 'aa'])), ['.5']);
+});

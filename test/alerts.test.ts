@@ -7,6 +7,7 @@ import { emptyState, remember, saveState, type State } from '../src/compare.ts';
 import { parseConfig, type Secrets } from '../src/config.ts';
 import { LokiError } from '../src/loki.ts';
 import { loadAlerts, statePath } from '../src/storage.ts';
+import { runQuery } from '../src/summary.ts';
 import { temporary, type FakeLoki, noSeries, placeLists } from './helpers.ts';
 
 const morning = Date.UTC(2026, 0, 2, 7) / 1_000;
@@ -261,4 +262,37 @@ test('without a way of delivery an alert is remembered and not repeated', async 
   await watch(morning + hour);
   await watch(morning + hour + 5 * minute);
   assert.equal(loadAlerts(data).alerts.length, 1);
+});
+
+test('a new device is sent once, even if its address changes afterwards', async () => {
+  const config = parseConfig(`
+own: { detect: false }
+source: { url: 'http://loki:3100' }
+queries:
+  - name: devices
+    logql: '{job="fw"}'
+    labels: [ip, mac]
+    count: [{ by: [ip, mac], new: alert, new_by: [mac], remember_days: 365 }]`);
+  let devices: [ip: string, mac: string][] = [['.5', 'aa']];
+  const loki: FakeLoki = {
+    ...noSeries,
+    query: async (logql) =>
+      logql.startsWith('topk')
+        ? devices.map(([ip, mac]) => ({ labels: { ip, mac }, value: 1 }))
+        : [{ labels: {}, value: devices.length }],
+  };
+  const window = { start: morning - day, end: morning };
+  const daily = await runQuery(loki, config.queries[0]!, window, 500);
+  const state = remember(emptyState(), [daily], 0);
+  const check = (now: number, sent: Sent) =>
+    checkAlerts({ config, log: () => {}, loki, state, sent, now });
+
+  devices = [
+    ['.6', 'aa'],
+    ['.7', 'bb'],
+  ];
+  const first = await check(morning + hour, {});
+  assert.deepEqual(portsOf(first), ['.7']);
+  devices = [['.8', 'bb']];
+  assert.equal((await check(morning + 2 * hour, first.sent)).report, undefined);
 });

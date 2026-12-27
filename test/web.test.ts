@@ -309,11 +309,13 @@ test('the start page puts alerts since the last report above it', async (context
     alert('8022', created - 60),
     alert('9022', created + 1_800),
     alert(evil, created + 1_800),
+    { ...alert('22', created + 1_800), isNew: false, within: 600 },
   ];
   const get = await open(context, { reports: [report()], alerts });
   const { body } = await get('/');
   const shown = body.indexOf('Neu seit dem letzten Bericht: Freigabe');
   assert.ok(shown > 0 && shown < body.indexOf('Alles ruhig'));
+  assert.ok(body.includes('Viele innerhalb von 10 Minuten: Freigabe'));
   assert.ok(body.includes('9022') && !body.includes('8022') && !body.includes(evil));
 });
 

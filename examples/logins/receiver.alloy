@@ -1,0 +1,29 @@
+// Only if the machine with Nextcloud or SSH must not reach Loki itself, for example in a DMZ: add
+// this to the config.alloy of the machine with Loki. Who can reach this port can deliver lines,
+// but read nothing, unlike with the port of Loki.
+
+loki.source.api "logins" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3503
+  }
+  use_incoming_timestamp = true
+  forward_to             = [loki.process.logins.receiver]
+}
+
+loki.process "logins" {
+  // Whatever the sender claims, its lines are failed logins and never those of the firewall.
+  stage.label_keep {
+    values = ["log", "host"]
+  }
+  stage.static_labels {
+    values = { job = "logins" }
+  }
+  forward_to = [loki.write.logins.receiver]
+}
+
+loki.write "logins" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

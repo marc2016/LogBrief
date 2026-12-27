@@ -1,0 +1,4 @@
+- [x] 1.1 `new_by` and `remember_days` on a count, also for messages between the daily runs
+- [x] 1.2 `claude: false` on a query
+- [x] 1.3 Query, names of the fields and README of the IPFire example
+- [x] 1.4 Tests with lines in the format of dhcpd, also against Loki

@@ -51,7 +51,15 @@ export function nextWindow(now: number, period: number, lastEnd: number | undefi
   return { start: Math.max(lastEnd, now - Math.max(longest, period)), end: now };
 }
 
-export const keyOf = (values: string[]) => JSON.stringify(values);
+type Compared = Pick<CountResult, 'by' | 'newBy' | 'rememberDays'>;
+
+/** Under which name the values of a count are remembered. */
+export const seenName = ({ by, newBy }: Compared) =>
+  by.join(',') + (newBy ? ` new by ${newBy.join(',')}` : '');
+
+/** What is remembered of an entry: the values that tell whether it is new. */
+export const keyOf = ({ by, newBy }: Compared, values: string[]) =>
+  JSON.stringify(newBy ? newBy.map((field) => values[by.indexOf(field)] ?? '') : values);
 
 export function compare(
   result: QueryResult,
@@ -64,16 +72,21 @@ export function compare(
     ...result,
     previousTotal: similar ? previous.total : undefined,
     counts: result.counts.map((count) => {
-      const seen = previous?.counts[count.by.join(',')];
-      const oldest = (previous?.end ?? 0) - rememberDays * day;
+      const seen = previous?.counts[seenName(count)];
+      const oldest = (previous?.end ?? 0) - (count.rememberDays ?? rememberDays) * day;
+      // With newBy, several entries can stand for the same new value. The first one is enough.
+      const found = new Set<string>();
+      const isNew = (values: string[]) => {
+        const key = keyOf(count, values);
+        if (!seen || found.has(key) || (seen.values[key] ?? -Infinity) >= oldest) return false;
+        found.add(key);
+        return true;
+      };
       return {
         ...count,
         first: !seen,
         uncertain: seen?.truncated ?? false,
-        entries: count.entries.map((entry) => ({
-          ...entry,
-          isNew: seen !== undefined && !((seen.values[keyOf(entry.values)] ?? -1) >= oldest),
-        })),
+        entries: count.entries.map((entry) => ({ ...entry, isNew: isNew(entry.values) })),
       };
     }),
   };
@@ -90,13 +103,14 @@ export function remember(
     const { end, start } = result.window;
     const counts: Record<string, SeenCount> = {};
     for (const count of result.counts) {
-      const by = count.by.join(',');
-      const old = Object.entries(queries[result.name]?.counts[by]?.values ?? {});
-      counts[by] = {
+      const name = seenName(count);
+      const old = Object.entries(queries[result.name]?.counts[name]?.values ?? {});
+      const oldest = end - (count.rememberDays ?? rememberDays) * day;
+      counts[name] = {
         truncated: count.truncated,
         values: Object.fromEntries([
-          ...old.filter(([, last]) => last >= end - rememberDays * day),
-          ...count.entries.map((entry) => [keyOf(entry.values), end] as const),
+          ...old.filter(([, last]) => last >= oldest),
+          ...count.entries.map((entry) => [keyOf(count, entry.values), end] as const),
         ]),
       };
     }

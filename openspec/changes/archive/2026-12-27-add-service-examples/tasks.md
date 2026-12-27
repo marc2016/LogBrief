@@ -1,0 +1,4 @@
+- [x] 1.1 Collector, receiver and queries for Pi-hole and Home Assistant
+- [x] 1.2 Try them with Pi-hole, Home Assistant, Alloy and Loki: outage, rotation, forged names
+- [x] 1.3 Menu of `install.sh`
+- [x] 1.4 READMEs and tests

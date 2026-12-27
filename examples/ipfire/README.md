@@ -56,6 +56,16 @@ the top.
   _Monitor traffic only_, everything passes; a line has the action `Drop` only if the packet
   was dropped. Own devices are recognised by their private addresses, so with IPv6 a device
   with a public address counts as one from the outside.
+- **A new device is reported once it gets an address from the DHCP server of IPFire**, in the
+  green or blue network, also if that address is set for it under _Network → DHCP Server_. A
+  device whose address is set on the device itself never asks and stays invisible.
+- Devices are told apart by their hardware address (MAC) and remembered for a year. Phones can
+  use a random one: usually it stays the same within a network, but if it changes, the phone is
+  reported as new again. That can be switched off in its Wi-Fi settings.
+- After an update from an older version, the first daily report only learns which devices there
+  are. One that was switched off then is reported when it comes back.
+- The name comes from the device itself and can be anything. Claude gets neither names nor
+  hardware addresses (`claude: false`).
 - IPFire sends its lines without date and host name. That is why Alloy takes them with the
   `raw` format, which needs `--stability.level=experimental`.
 - Loki allows 500 different values per query by default, far too few for addresses.

@@ -23,6 +23,10 @@ const en = {
   } satisfies Record<Status, string> as Record<Status, string>,
   severity: { info: 'Note', warning: 'Warning', critical: 'Critical' } as Record<Severity, string>,
   isNew: 'New',
+  manyWithin: (minutes: number) =>
+    minutes % 60 === 0
+      ? `Many within ${minutes === 60 ? 'an hour' : `${minutes / 60} hours`}`
+      : `Many within ${minutes === 1 ? 'a minute' : `${minutes} minutes`}`,
   newMark: 'new',
   firstRun: 'First run, these exist already',
   testTitle: 'Test message',
@@ -37,6 +41,8 @@ const en = {
   more: (count: string) => `and ${count} more`,
   newHeadline: (count: number) =>
     count === 1 ? 'Something new has turned up' : `${count} new things have turned up`,
+  burstHeadline: (count: number) =>
+    count === 1 ? 'Something is piling up' : `${count} things are piling up`,
   unratedHeadline: 'The numbers are here, the rating by Claude is missing',
   numbersOnly: 'The numbers of the last run',
   claudeFailed: (reason: string) => `Claude could not rate the summary: ${reason}`,
@@ -49,6 +55,9 @@ const en = {
   stateLost: 'The last run could not be read, so nothing can be marked as new this time.',
   notSaved: (reason: string) => `The report could not be saved: ${reason}`,
   emptyHeadline: 'No logs arrive',
+  noQueries:
+    'There is nothing to count yet. LogBrief found no logs that one of its templates is for, and ' +
+    'the settings have no queries of your own.',
   empty: 'Loki answers, but has no lines for the period. Is the sender of the logs still running?',
   failedHeadline: 'The logs could not be read',
   silentSince: (time: string) => `No logs have arrived since about ${time}.`,
@@ -211,6 +220,28 @@ const en = {
       'The port, the data directory and delivery to files stay in config.yaml. Without HTTPS, what ' +
       'you enter crosses your network unencrypted.',
     listed: 'Only these networks',
+    templates: {
+      detect: 'Set up queries by itself',
+      note:
+        'LogBrief brings queries for these services. Once Loki has their logs, they are used, and ' +
+        'updates keep them current.',
+      title: 'Where the query is used',
+      on: 'Report and Claude',
+      report: 'Report only',
+      off: 'Off',
+      own: 'your own version',
+      missing: 'no logs',
+      hints: 'What Claude is told about it',
+      notFound: (names: string) => `No logs in the last seven days: ${names}`,
+      copies: (names: string) =>
+        `Your own queries below still have these, unchanged: ${names}. They count only once, and you can delete them there.`,
+      owns: (names: string) =>
+        `You changed these below, so they stay as they are: ${names}. Delete them there to use the template.`,
+      search: 'Save and look for logs now',
+      found: (names: string) => `Found and set up: ${names}`,
+      nothing: 'Saved. No further logs were found',
+      failed: 'Saved, but Loki could not be asked',
+    },
     sections: {
       delivery: ['Delivery', 'Where the reports are sent. Without any way, they are only here.'],
       claude: ['Claude', 'The rating, its language and the access.'],
@@ -219,7 +250,7 @@ const en = {
       known: ['Known devices', 'Devices and addresses that are not reported.'],
       services: ['Services', 'Which service is behind a domain, shown with its name and logo.'],
       privacy: ['Addresses', 'What Claude gets to see of them, and what is shown next to them.'],
-      queries: ['Queries', 'What is counted in the logs, as YAML like in config.yaml.'],
+      queries: ['Queries', 'What is counted in the logs.'],
       source: ['Loki', 'Where the logs come from.'],
       access: ['Password', 'The password of this web interface.'],
     } as Record<SectionName, [title: string, description: string]>,
@@ -248,7 +279,7 @@ const en = {
         '0: new is what the last report did not have',
       ],
       'storage.keep_days': ['Days that reports are kept'],
-      'watch.alerts': ['Send new openings and the like at once'],
+      'watch.alerts': ['Send new openings, many failed logins and the like at once'],
       'watch.every': ['Check every', 'Minutes or hours, such as 5m or 1h'],
       'watch.silence': [
         'Message if no logs arrive for',
@@ -270,7 +301,11 @@ const en = {
         'More own addresses',
         'One address or network in each line, such as the own IPv6 network',
       ],
-      queries: ['Queries', 'As under queries in config.yaml'],
+      templates: ['Templates'],
+      queries: [
+        'Your own queries',
+        'Only for logs without a template. As under queries in config.yaml',
+      ],
       field_names: ['Names of the fields in the report', 'One in each line, such as src: Source'],
       'source.url': ['Address', 'Such as http://loki:3100'],
       'source.heartbeat': ['Heartbeat', 'A LogQL query whose lines must always exist'],
@@ -321,6 +356,10 @@ const de: Texts = {
   },
   severity: { info: 'Hinweis', warning: 'Warnung', critical: 'Kritisch' },
   isNew: 'Neu',
+  manyWithin: (minutes) =>
+    minutes % 60 === 0
+      ? `Viele innerhalb ${minutes === 60 ? 'einer Stunde' : `von ${minutes / 60} Stunden`}`
+      : `Viele innerhalb ${minutes === 1 ? 'einer Minute' : `von ${minutes} Minuten`}`,
   newMark: 'neu',
   firstRun: 'Erster Lauf, das gibt es bereits',
   testTitle: 'Testnachricht',
@@ -335,6 +374,7 @@ const de: Texts = {
   more: (count) => `und ${count} weitere`,
   newHeadline: (count) =>
     count === 1 ? 'Etwas Neues ist aufgetaucht' : `${count} neue Dinge sind aufgetaucht`,
+  burstHeadline: (count) => (count === 1 ? 'Etwas häuft sich' : `${count} Dinge häufen sich`),
   unratedHeadline: 'Die Zahlen sind da, die Bewertung durch Claude fehlt',
   numbersOnly: 'Die Zahlen des letzten Laufs',
   claudeFailed: (reason) => `Claude konnte die Zusammenfassung nicht bewerten: ${reason}`,
@@ -348,6 +388,9 @@ const de: Texts = {
     'Der letzte Lauf war nicht lesbar, deshalb kann diesmal nichts als neu markiert werden.',
   notSaved: (reason) => `Der Bericht konnte nicht gespeichert werden: ${reason}`,
   emptyHeadline: 'Es kommen keine Logs an',
+  noQueries:
+    'Es gibt noch nichts zu zählen. LogBrief hat keine Logs gefunden, zu denen eine seiner ' +
+    'Vorlagen passt, und in den Einstellungen stehen keine eigenen Abfragen.',
   empty:
     'Loki antwortet, hat für den Zeitraum aber keine Zeilen. Läuft der Absender der Logs noch?',
   failedHeadline: 'Die Logs konnten nicht gelesen werden',
@@ -515,6 +558,28 @@ const de: Texts = {
       'Port, Datenverzeichnis und Ablage als Datei bleiben in der config.yaml. Ohne HTTPS gehen ' +
       'deine Eingaben unverschlüsselt durchs Netz.',
     listed: 'Nur diese Netze',
+    templates: {
+      detect: 'Abfragen automatisch einrichten',
+      note:
+        'LogBrief bringt Abfragen für diese Dienste mit. Sobald ihre Logs in Loki sind, werden sie ' +
+        'benutzt, und Updates halten sie aktuell.',
+      title: 'Wo die Abfrage erscheint',
+      on: 'Bericht und Claude',
+      report: 'Nur Bericht',
+      off: 'Aus',
+      own: 'eigene Fassung',
+      missing: 'keine Logs',
+      hints: 'Was Claude dazu erfährt',
+      notFound: (names) => `Keine Logs in den letzten sieben Tagen: ${names}`,
+      copies: (names) =>
+        `Unverändert auch noch unten bei deinen eigenen Abfragen: ${names}. Sie zählen nur einmal, du kannst sie dort löschen.`,
+      owns: (names) =>
+        `Unten von dir geändert und deshalb unangetastet: ${names}. Lösche sie dort, um die Vorlage zu benutzen.`,
+      search: 'Speichern und jetzt suchen',
+      found: (names) => `Gefunden und eingerichtet: ${names}`,
+      nothing: 'Gespeichert. Es wurden keine weiteren Logs gefunden',
+      failed: 'Gespeichert, aber Loki war nicht erreichbar',
+    },
     sections: {
       delivery: ['Versand', 'Wohin die Berichte gehen. Ohne Versandweg stehen sie nur hier.'],
       claude: ['Claude', 'Die Bewertung, ihre Sprache und der Zugang.'],
@@ -523,7 +588,7 @@ const de: Texts = {
       known: ['Bekannte Geräte', 'Geräte und Adressen, die nicht gemeldet werden.'],
       services: ['Dienste', 'Welcher Dienst hinter einer Domain steckt, mit Name und Logo.'],
       privacy: ['Adressen', 'Was Claude davon zu sehen bekommt und was daneben steht.'],
-      queries: ['Abfragen', 'Was in den Logs gezählt wird, als YAML wie in der config.yaml.'],
+      queries: ['Abfragen', 'Was in den Logs gezählt wird.'],
       source: ['Loki', 'Woher die Logs kommen.'],
       access: ['Passwort', 'Das Passwort dieser Web-Oberfläche.'],
     },
@@ -548,7 +613,7 @@ const de: Texts = {
         '0: Neu ist, was der letzte Bericht nicht hatte',
       ],
       'storage.keep_days': ['Tage, die Berichte bleiben'],
-      'watch.alerts': ['Neue Freigaben und Ähnliches sofort melden'],
+      'watch.alerts': ['Neue Freigaben, viele Fehlanmeldungen und Ähnliches sofort melden'],
       'watch.every': ['Prüfen alle', 'Minuten oder Stunden, zum Beispiel 5m oder 1h'],
       'watch.silence': [
         'Melden, wenn keine Logs kommen seit',
@@ -573,7 +638,11 @@ const de: Texts = {
         'Weitere eigene Adressen',
         'Eine Adresse oder ein Netz je Zeile, zum Beispiel das eigene IPv6-Netz',
       ],
-      queries: ['Abfragen', 'Wie unter queries in der config.yaml'],
+      templates: ['Vorlagen'],
+      queries: [
+        'Eigene Abfragen',
+        'Nur nötig für Logs ohne Vorlage. Wie unter queries in der config.yaml',
+      ],
       field_names: ['Namen der Felder im Bericht', 'Einer je Zeile, zum Beispiel src: Quelle'],
       'source.url': ['Adresse', 'Zum Beispiel http://loki:3100'],
       'source.heartbeat': ['Lebenszeichen', 'Eine LogQL-Abfrage, deren Zeilen es immer geben muss'],

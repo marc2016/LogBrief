@@ -17,7 +17,7 @@ function differs(field: string, values: string[]): string {
 /** LogQL that leaves out the known entries that apply to a query, or an empty text. */
 export function knownFilter(query: Query, known: readonly Known[]): string {
   const fields = queryFields(query);
-  return known
+  return [...(query.known ?? []), ...known]
     .filter(
       (entry) =>
         (entry.queries?.includes(query.name) ?? true) &&
@@ -44,7 +44,7 @@ export function isKnown(
   values: ReadonlyMap<string, string>,
   known: readonly Known[],
 ): boolean {
-  return known.some(
+  return [...(query.known ?? []), ...known].some(
     (entry) =>
       (entry.queries?.includes(query.name) ?? true) &&
       Object.entries(entry.match).every(([field, expected]) => {

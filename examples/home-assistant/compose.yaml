@@ -1,0 +1,19 @@
+# The collector for the machine with Home Assistant Container. It has a Compose file of its
+# own, so that it can be updated and restarted without touching Home Assistant. See README.md.
+services:
+  alloy:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: [run, --disable-reporting, --storage.path=/var/lib/alloy/data, /etc/alloy/config.alloy]
+    environment:
+      RECEIVER: ${RECEIVER:?set it in .env}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      # The whole folder, because Home Assistant starts a new file each time. Alloy reads only
+      # home-assistant.log in it.
+      - ${HA_CONFIG:?set it in .env}:/homeassistant:ro
+      - alloy:/var/lib/alloy/data
+    security_opt: ['no-new-privileges:true']
+
+volumes:
+  alloy:

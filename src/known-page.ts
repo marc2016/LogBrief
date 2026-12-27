@@ -1,6 +1,13 @@
 // Marks what was seen in a report or in the logs as known: the link next to the values, and the
 // form that it leads to. The link only proposes something; the sent form saves it.
-import { type Config, ConfigError, isNetwork, type Query, queryFields } from './config.ts';
+import {
+  type Config,
+  ConfigError,
+  fieldName,
+  isNetwork,
+  type Query,
+  queryFields,
+} from './config.ts';
 import { type Html, html } from './html.ts';
 import { isKnown } from './known.ts';
 import type { Settings } from './settings.ts';
@@ -20,9 +27,6 @@ const canMark = (value: string) =>
   !value.endsWith('…') &&
   !(value.includes('/') && isNetwork(value));
 
-/** The name of a field in the pages. */
-export const fieldName = (config: Config, field: string) => config.field_names[field] ?? field;
-
 /** The values of a report by their fields; undefined if a name could mean several fields. */
 export function fieldsOf(
   config: Config,
@@ -32,7 +36,7 @@ export function fieldsOf(
   const fields = queryFields(query);
   const found = new Map<string, string>();
   for (const [name, value] of named) {
-    const [field, ...others] = fields.filter((one) => fieldName(config, one) === name);
+    const [field, ...others] = fields.filter((one) => fieldName(config, query, one) === name);
     if (field === undefined || others.length > 0) return undefined;
     found.set(field, value);
   }
@@ -120,7 +124,9 @@ export function createKnownPages(settings: Settings, token: string): KnownPages 
                         class="size-4 shrink-0 accent-primary"
                         ${chosen.includes(field) && html` checked`} /><span
                         class="min-w-0 wrap-anywhere"
-                        ><span class="text-muted-foreground">${fieldName(config, field)}:</span>
+                        ><span class="text-muted-foreground"
+                          >${fieldName(config, query, field)}:</span
+                        >
                         ${value}</span
                       ><input type="hidden" name="match.${field}" value="${value}"
                     /></label>`,

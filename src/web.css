@@ -912,6 +912,12 @@
   :is(:where(.group\/channel):has(:is([data-channel]:checked)) .group-has-\[\[data-channel\]\:checked\]\/channel\:grid) {
     display: grid;
   }
+  :is(:where(.group\/templates):has(:is([data-detect]:checked)) .group-has-\[\[data-detect\]\:checked\]\/templates\:grid) {
+    display: grid;
+  }
+  :is(:where(.group\/template):has(:is([data-template]:checked)) .group-has-\[\[data-template\]\:checked\]\/template\:block) {
+    display: block;
+  }
   :is(:where(.group\/field):has(:is(option[value=list]:checked)) .group-has-\[option\[value\=list\]\:checked\]\/field\:grid) {
     display: grid;
   }
@@ -1121,6 +1127,9 @@
     }
     .sm\:grid-cols-2 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .sm\:grid-cols-\[1fr_13rem\] {
+      grid-template-columns: 1fr 13rem;
     }
     .sm\:grid-cols-\[auto_auto_1fr_auto\] {
       grid-template-columns: auto auto 1fr auto;

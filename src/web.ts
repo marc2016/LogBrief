@@ -12,7 +12,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { clean } from './clean.ts';
-import { queryFields } from './config.ts';
+import { fieldName, queryFields } from './config.ts';
 import { connectionsOf, readConnections } from './connections.ts';
 import { Html, html } from './html.ts';
 import { createKnownPages, fieldsOf, type Row } from './known-page.ts';
@@ -24,6 +24,7 @@ import { originsSince } from './own.ts';
 import {
   formatters,
   type Notable,
+  notableTitle,
   outageText,
   type Report,
   type ReportCount,
@@ -152,7 +153,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       </html>`;
   }
 
-  const settingsPages = createSettingsPages(settings, token);
+  const settingsPages = createSettingsPages(settings, token, () =>
+    settings.findTemplates(loki, clock()),
+  );
   const knownPages = createKnownPages(settings, token);
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
@@ -242,12 +245,13 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     findOrigin: FindOrigin,
     from: string,
   ): Html[] {
-    return [...new Set(list.map(({ title }) => title))].map((title) => {
+    const titleOf = (one: Notable) => notableTitle(language, heading, one);
+    return [...new Set(list.map(titleOf))].map((title) => {
       const entries = list
-        .filter((one) => one.title === title)
+        .filter((one) => titleOf(one) === title)
         .map((one) => ({ ...one, isNew: false }));
       const name = html`<span class="flex items-center gap-3"
-        >${ui.medal(kind)}<span>${heading}: ${title}</span></span
+        >${ui.medal(kind)}<span>${title}</span></span
       >`;
       return ui.card(
         html`${ui.cardHeader(name)}${ui.cardContent(countTable(findOrigin, entries, from))}`,
@@ -523,7 +527,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   async function logs(parameters: URLSearchParams): Promise<Html> {
     const wanted = parameters.get('query');
-    const query = config.queries.find(({ name }) => name === wanted) ?? config.queries[0]!;
+    const query = config.queries.find(({ name }) => name === wanted) ?? config.queries[0];
+    if (!query)
+      return html`<h1 class="text-2xl font-semibold tracking-tight">${w.logs}</h1>
+        ${message(t.noQueries)}`;
     const asked = Number(parameters.get('hours'));
     const hours = periods.includes(asked) ? asked : 24;
     const contains = clean(parameters.get('text') ?? '', 200);
@@ -569,7 +576,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
                 ui.table(
                   [
                     w.time,
-                    ...fields.map((field) => config.field_names[field] ?? field),
+                    ...fields.map((field) => fieldName(config, query, field)),
                     w.line,
                     ...(hasLinks ? [''] : []),
                   ].map((name) => ui.headCell(name)),

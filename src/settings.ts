@@ -4,6 +4,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Document, isNode, isSeq, parse, parseDocument, stringify } from 'yaml';
 import { writeWhole } from './compare.ts';
+import type { Loki } from './loki.ts';
+import {
+  loadTemplates,
+  saveTemplates,
+  searchTemplates,
+  type TemplateState,
+  type TemplateView,
+  viewTemplates,
+  withTemplates,
+} from './templates.ts';
 import {
   type Config,
   ConfigError,
@@ -35,6 +45,8 @@ type Kind =
   | 'networks'
   /** Pairs of a domain and its service, each in fields for the domain, the name and the logo. */
   | 'services'
+  /** What is used of the queries that LogBrief brings along. */
+  | 'templates'
   | 'yaml';
 
 export interface Field {
@@ -144,6 +156,7 @@ export const sections = {
     },
   ],
   queries: [
+    { fields: [{ path: 'templates', kind: 'templates' }], secrets: [] },
     {
       fields: [
         { path: 'queries', kind: 'yaml' },
@@ -219,6 +232,7 @@ function show(field: Field, { data, config }: ReadConfig): string {
   let value = valueAt(data, field.path);
   if (field.kind === 'channel') value = valueAt(config, field.path) !== undefined;
   if (field.kind === 'services') return pairsText(config.services);
+  if (field.kind === 'templates') return pairsText(config.templates);
   value ??= valueAt(config, field.path) ?? field.fallback ?? '';
   if (field.kind === 'duration' && typeof value === 'number') return duration(value);
   return (Array.isArray(value) ? value.join('\n') : String(value)).trim();
@@ -242,12 +256,16 @@ function partOf({ document, data }: ReadConfig, path: string): string {
 function valueOf(field: Field, text: string): unknown {
   if (field.kind === 'switch' || field.kind === 'channel') return text === 'true';
   if (text === '') return null;
-  if (field.kind === 'services') return parse(text) as unknown;
+  if (field.kind === 'services' || field.kind === 'templates') return parse(text) as unknown;
   if (field.kind === 'number') return /^\d+$/.test(text) ? Number(text) : text;
   if (field.kind === 'list' || (field.kind === 'networks' && !field.options?.includes(text)))
     return text.split(/[\s,;]+/).filter(Boolean);
   return text;
 }
+
+/** The names in a form for whether a template is used, and what one of its queries is for. */
+export const templateOn = (id: string) => `templates.on.${id}`;
+export const templateUse = (query: string) => `templates.use.${query}`;
 
 /** The text of a field in a sent form; undefined if the form does not have it. */
 export function sentText(field: Field, form: URLSearchParams): string | undefined {
@@ -261,6 +279,19 @@ export function sentText(field: Field, form: URLSearchParams): string | undefine
       return [[value, logo ? { ...(name && { name }), logo } : name]];
     });
     return pairsText(Object.fromEntries(pairs));
+  }
+  if (field.kind === 'templates') {
+    // Only the page has this; without it, the form is about something else.
+    const shown = form.getAll('templates.shown');
+    if (shown.length === 0) return undefined;
+    const queries = [...form].filter(([name]) => name.startsWith(templateUse('')));
+    const having = (use: string) =>
+      queries.filter(([, one]) => one === use).map(([name]) => name.slice(templateUse('').length));
+    return pairsText({
+      detect: form.has('templates.detect'),
+      off: [...shown.filter((id) => !form.has(templateOn(id))), ...having('off')],
+      without_claude: having('report'),
+    });
   }
   const text = form.get(field.path)?.replaceAll('\r\n', '\n').trim();
   if (field.kind === 'switch' || field.kind === 'channel') return String(text !== undefined);
@@ -282,6 +313,9 @@ export class Settings {
   readonly #base: ReadConfig;
   #kept: Kept;
   #read: ReadConfig;
+  #templates: TemplateState;
+  /** With the queries of the templates. */
+  #active: Config;
   #secrets: Secrets;
   #problems: string[];
 
@@ -297,11 +331,37 @@ export class Settings {
     this.#file = join(this.#base.config.storage.directory, 'settings.json');
     this.#kept = readKept(this.#file);
     this.#read = readConfig(this.#source, this.#kept.values);
+    this.#templates = loadTemplates(this.#base.config.storage.directory);
+    this.#active = withTemplates(this.#read, this.#templates);
     ({ secrets: this.#secrets, problems: this.#problems } = this.#find(this.#read, this.#kept));
   }
 
   get config(): Config {
-    return this.#read.config;
+    return this.#active;
+  }
+
+  /** The queries that LogBrief brings along, and which of them are used. */
+  get templates(): TemplateView[] {
+    return viewTemplates(this.#read, this.#templates);
+  }
+
+  /**
+   * Looks for logs that templates are for, and uses these from now on. Fails if Loki cannot
+   * be asked.
+   * @returns the titles of the queries that were added
+   */
+  async findTemplates(loki: Loki, now: number, save = true): Promise<string[]> {
+    if (!this.config.templates.detect) return [];
+    const { directory } = this.config.storage;
+    const state = await searchTemplates(loki, this.#templates, now);
+    const before = new Set(this.config.queries.map(({ name }) => name));
+    const changed = JSON.stringify(state) !== JSON.stringify(this.#templates);
+    this.#templates = state;
+    this.#active = withTemplates(this.#read, state);
+    const added = this.config.queries.filter(({ name }) => !before.has(name));
+    if (added.length > 0) this.onChange();
+    if (changed && save) saveTemplates(directory, state);
+    return added.map(({ name, title }) => title ?? name);
   }
 
   get secrets(): Secrets {
@@ -454,6 +514,7 @@ export class Settings {
     writeWhole(this.#file, JSON.stringify({ version: 1, ...kept }, undefined, 2));
     this.#kept = kept;
     this.#read = read;
+    this.#active = withTemplates(read, this.#templates);
     this.#secrets = secrets;
     this.#problems = problems;
     this.onChange();
