@@ -18,6 +18,10 @@ export interface Entry {
 
 export interface CountResult {
   by: string[];
+  /** The fields that tell whether an entry is new, if not all. */
+  newBy?: string[] | undefined;
+  /** For how many days its values are remembered, if not as long as those of the others. */
+  rememberDays?: number | undefined;
   /** Highest count first. */
   entries: Entry[];
   /** Lines that have none of the fields. */
@@ -83,6 +87,36 @@ export async function countLines(loki: Loki, lines: string, window: Window): Pro
   return (await loki.query(totalQuery(lines, window), window.end))[0]?.value ?? 0;
 }
 
+/** Counts lines by the values of their fields, once for each grouping. */
+export async function readCounts(
+  loki: Loki,
+  lines: string,
+  groupings: readonly Pick<Count, 'by' | 'new_by' | 'remember_days'>[],
+  window: Window,
+  maxSeries: number,
+): Promise<CountResult[]> {
+  const counts: CountResult[] = [];
+  for (const count of groupings) {
+    const samples = await loki.query(countQuery(lines, count, window, maxSeries), window.end);
+    const all = samples
+      .map(({ labels, value }) => ({
+        values: count.by.map((name) => clean(labels[name] ?? '')),
+        count: value,
+      }))
+      .sort((a, b) => b.count - a.count || (a.values.join('\0') < b.values.join('\0') ? -1 : 1));
+    const entries = all.filter(({ values }) => values.some((value) => value !== ''));
+    counts.push({
+      by: count.by,
+      ...(count.new_by && { newBy: count.new_by }),
+      ...(count.remember_days !== undefined && { rememberDays: count.remember_days }),
+      entries,
+      without: all.reduce((sum, one) => sum + (entries.includes(one) ? 0 : one.count), 0),
+      truncated: samples.length >= maxSeries,
+    });
+  }
+  return counts;
+}
+
 /**
  * Runs one configured query with all its counts.
  * @param filter LogQL that leaves out known lines, or an empty text
@@ -97,23 +131,7 @@ export async function runQuery(
   const lines = filteredLines(query, filter);
   const total = await countLines(loki, lines, window);
   const known = filter ? (await countLines(loki, linesQuery(query), window)) - total : 0;
-  const counts: CountResult[] = [];
-  for (const count of query.count) {
-    const samples = await loki.query(countQuery(lines, count, window, maxSeries), window.end);
-    const all = samples
-      .map(({ labels, value }) => ({
-        values: count.by.map((name) => clean(labels[name] ?? '')),
-        count: value,
-      }))
-      .sort((a, b) => b.count - a.count || (a.values.join('\0') < b.values.join('\0') ? -1 : 1));
-    const entries = all.filter(({ values }) => values.some((value) => value !== ''));
-    counts.push({
-      by: count.by,
-      entries,
-      without: all.reduce((sum, one) => sum + (entries.includes(one) ? 0 : one.count), 0),
-      truncated: samples.length >= maxSeries,
-    });
-  }
+  const counts = await readCounts(loki, lines, query.count, window, maxSeries);
   return { name: query.name, window, total, known: Math.max(0, known), counts };
 }
 

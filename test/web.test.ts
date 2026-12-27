@@ -11,7 +11,15 @@ import { Runs } from '../src/serve.ts';
 import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { Settings } from '../src/settings.ts';
 import { createHandler } from '../src/web.ts';
-import { noSeries, temporary, placeLists } from './helpers.ts';
+import { Questions } from '../src/questions.ts';
+import {
+  answered,
+  fakeClaude,
+  noSeries,
+  placeBlocklist,
+  placeLists,
+  temporary,
+} from './helpers.ts';
 
 const nbsp = '\u00a0';
 const evil = '<script>alert(1)</script>';
@@ -62,8 +70,12 @@ async function open(
     groups?: LokiGroups['groups'];
     outage?: number;
     runs?: Runs;
+    questions?: Questions;
+    claudeCommand?: string;
+    limit?: number;
     alerts?: AlertState['alerts'];
     lists?: boolean;
+    blocklist?: string[];
     /** Own addresses and when they were last seen. */
     own?: Record<string, number>;
   } = {},
@@ -79,12 +91,13 @@ queries:
   - { name: blocked, title: Geblockt, logql: '{job="fw"}', parse: { regex: 'SRC=(?P<src>\\S+)' } }
 field_names: { src: Quelle }
 schedule: { timezone: Europe/Berlin }
-claude: { language: de }
+claude: { language: de, questions_per_day: ${options.limit ?? 20} }
 storage: { directory: ${directory} }
 web: {}
 `,
   );
   if (options.lists) placeLists(directory);
+  if (options.blocklist) placeBlocklist(directory, ...options.blocklist);
   if (options.own)
     writeFileSync(
       join(directory, 'own-addresses.json'),
@@ -104,6 +117,8 @@ web: {}
       groups: options.groups ?? noSeries.groups,
     },
     ...(options.runs && { runs: options.runs }),
+    ...(options.questions && { questions: options.questions }),
+    ...(options.claudeCommand && { claudeCommand: options.claudeCommand }),
     now: () => created + 3_600,
   });
   const server = createServer(handler).listen(0, '127.0.0.1');
@@ -192,7 +207,7 @@ test('logs are shown with their fields, and the search cannot leave its quotes',
   const search = new URLSearchParams({ query: 'blocked', hours: '6', text: 'a`} | b "c' });
   const { body } = await get(`/logs?${search}`);
   assert.match(body, /<th[^>]*>\s*Quelle\s*<\/th>/);
-  assert.match(body, /<td[^>]*whitespace-nowrap[^>]*>203\.0\.113\.7<\/td>/);
+  assert.match(body, /<td[^>]*whitespace-nowrap[^>]*><a[^>]*>203\.0\.113\.7<\/a\s*><\/td>/);
   assert.ok(!body.includes(evil));
   assert.deepEqual(asked, [
     [
@@ -309,11 +324,13 @@ test('the start page puts alerts since the last report above it', async (context
     alert('8022', created - 60),
     alert('9022', created + 1_800),
     alert(evil, created + 1_800),
+    { ...alert('22', created + 1_800), isNew: false, within: 600 },
   ];
   const get = await open(context, { reports: [report()], alerts });
   const { body } = await get('/');
   const shown = body.indexOf('Neu seit dem letzten Bericht: Freigabe');
   assert.ok(shown > 0 && shown < body.indexOf('Alles ruhig'));
+  assert.ok(body.includes('Viele innerhalb von 10 Minuten: Freigabe'));
   assert.ok(body.includes('9022') && !body.includes('8022') && !body.includes(evil));
 });
 
@@ -508,6 +525,22 @@ test('a report without services has no pictures', async (context) => {
   assert.doesNotMatch((await get('/')).body, /<img|rounded-lg border bg-muted font-semibold/);
 });
 
+test('known attackers are marked, and what got through is named', async (context) => {
+  const entry = { fields: [['Quelle', '203.0.113.7']] as [string, string][], count: 3 };
+  const one = report();
+  one.sections[0]!.counts[0]!.entries = [{ ...entry, isNew: false }];
+  one.gotThrough = [{ title: 'Zugriffe', ...entry, isNew: false }];
+  const get = await open(context, {
+    blocklist: ['203.0.113.7'],
+    reports: [one],
+    lines: async () => [{ time: created, labels: { src: '203.0.113.7' }, text: 'x' }],
+  });
+  const { body } = await get('/');
+  assert.equal(body.match(/auf Angreiferliste/g)?.length, 1, 'the heading is enough');
+  assert.match(body, /Durchgekommen trotz Angreiferliste: Zugriffe/);
+  assert.equal((await get('/logs')).body.match(/auf Angreiferliste/g)?.length, 1);
+});
+
 test('the own address is marked, as far as it was the own one at the time', async (context) => {
   const one = report();
   one.sections[0]!.counts[0]!.entries = ['203.0.113.7', '203.0.113.20'].map((address) => ({
@@ -577,4 +610,175 @@ test('a weekly report has its own page, and the start page keeps the daily one',
   ])
     assert.ok(body.includes(text), text);
   assert.ok(!body.includes(evil));
+});
+
+test('a question about a weekly report stays with it', async (context) => {
+  const questions = new Questions();
+  const claude = fakeClaude(answered({ paragraphs: ['Es wurde mehr.'] }));
+  const weekly = report({ kind: 'week' });
+  const options = { reports: [weekly, report()], questions, claudeCommand: claude.command };
+  const get = await open(context, options);
+  const path = '/reports/2026-01-02_0700_week';
+  const { body } = await get(path);
+  assert.match(body, /name="report" value="2026-01-02_0700_week"/);
+  const { headers } = await get('/ask', asking(tokenOf(body), { report: '2026-01-02_0700_week' }));
+  assert.equal(headers.get('location'), `${path}#questions`);
+  await finished(questions);
+  assert.match((await get(path)).body, /Es wurde mehr\./);
+  assert.doesNotMatch((await get('/reports/2026-01-02_0700')).body, /Es wurde mehr\./);
+});
+
+const asking = (token: string, more: Record<string, string> = {}): RequestInit => ({
+  ...post(token),
+  body: new URLSearchParams({ token, report: '2026-01-02_0700', question: 'Was war?', ...more }),
+});
+
+const finished = async (questions: Questions) => {
+  while (questions.open) await new Promise((resolve) => setTimeout(resolve, 20));
+};
+
+test('a question is answered below the report, and the page reloads until then', async (context) => {
+  const questions = new Questions();
+  const claude = fakeClaude(answered({ paragraphs: ['Um drei war viel los.', evil] }));
+  const get = await open(context, {
+    reports: [report()],
+    questions,
+    claudeCommand: claude.command,
+  });
+  const { body } = await get('/');
+  assert.match(body, /Claude fragen/);
+  assert.doesNotMatch(body, /http-equiv="refresh"/);
+
+  const { status, headers } = await get(
+    '/ask',
+    asking(tokenOf(body), { question: `Was? ${evil}` }),
+  );
+  assert.deepEqual([status, headers.get('location')], [303, '/reports/2026-01-02_0700#questions']);
+  for (const path of ['/', '/reports/2026-01-02_0700']) {
+    const waiting = (await get(path)).body;
+    assert.match(waiting, /http-equiv="refresh"/);
+    assert.match(waiting, /Claude antwortet gerade/);
+    assert.doesNotMatch(waiting, /action="\/ask"/);
+  }
+  await finished(questions);
+  const done = (await get('/reports/2026-01-02_0700')).body;
+  assert.match(done, /Um drei war viel los\./);
+  assert.match(done, /action="\/ask"/);
+  assert.doesNotMatch(done, /http-equiv="refresh"/);
+  assert.ok(!done.includes(evil));
+});
+
+test('questions need the token, a report and the password', async (context) => {
+  const questions = new Questions();
+  const claude = fakeClaude(answered({ paragraphs: ['x'] }));
+  const get = await open(context, {
+    reports: [report()],
+    questions,
+    claudeCommand: claude.command,
+    password: 'secret',
+  });
+  const headers = { authorization: `Basic ${Buffer.from(':secret').toString('base64')}` };
+  const token = tokenOf((await get('/', { headers })).body);
+  assert.equal((await get('/ask', asking(token))).status, 401);
+  assert.equal((await get('/ask', { ...asking('guessed'), headers })).status, 403);
+  const wrong: Record<string, string>[] = [
+    { report: '../../etc/passwd' },
+    { report: '' },
+    { question: ' ' },
+  ];
+  for (const more of wrong) await get('/ask', { ...asking(token, more), headers });
+  assert.equal(questions.open, undefined);
+  assert.equal(claude.calls().length, 0);
+});
+
+test('there are only so many questions a day, and none without permission', async (context) => {
+  const questions = new Questions();
+  const claude = fakeClaude(answered({ paragraphs: ['x'] }));
+  const options = { reports: [report()], questions, claudeCommand: claude.command };
+  const get = await open(context, { ...options, limit: 1 });
+  const token = tokenOf((await get('/')).body);
+  await get('/ask', asking(token));
+  await finished(questions);
+  assert.match((await get('/')).body, /Die Grenze von 1 Fragen/);
+  await get('/ask', asking(token));
+  await finished(questions);
+  assert.equal(claude.calls().length, 1);
+
+  const off = await open(context, { ...options, limit: 0 });
+  assert.doesNotMatch((await off('/')).body, /Claude fragen/);
+});
+
+test('an address leads to a page with everything about it', async (context) => {
+  const asked: string[] = [];
+  const get = await open(context, {
+    lists: true,
+    reports: [visits('203.0.113.7', '2001:db8::7', 'shop.example.org')],
+    series: async (logql, start) => {
+      asked.push(logql);
+      return logql.includes('203.0.113.7') ? [[start, 12]] : [];
+    },
+    lines: async (_, start, end, __, direction) => [
+      { time: direction === 'forward' ? start + 60 : end - 60, labels: {}, text: evil },
+    ],
+  });
+  const links = [...(await get('/')).body.matchAll(/href="(\/addresses\/[^"]+)"/g)];
+  assert.deepEqual(
+    links.map(([, href]) => href),
+    ['/addresses/203.0.113.7', '/addresses/2001:db8::7'],
+  );
+
+  const { status, body, headers } = await get('/addresses/203.0.113.7?days=1');
+  assert.equal(status, 200);
+  assert.doesNotMatch(headers.get('content-security-policy')!, /script-src/);
+  for (const text of [
+    'Niederlande, Example &lt;b&gt;Hosting&lt;/b&gt; B.V.',
+    '01.01., 08:01',
+    '02.01., 07:59',
+    'href="/logs?query=blocked&amp;hours=24&amp;text=203.0.113.7"',
+  ])
+    assert.ok(body.includes(text), text);
+  assert.equal(graphRows(body, 'Zeilen je Stunde')![0], '01.01., 08:00 – 01.01., 09:00 12');
+
+  // Own devices have a page as well, also if there is nothing about them.
+  const device = await get('/addresses/192.168.1.5');
+  assert.match(device.body, /Heimnetz[^]*Keine Abfrage hat in diesem Zeitraum/);
+
+  asked.length = 0;
+  for (const wrong of ['999.1.1.1', '1.2.3.4"', 'shop.example.org', 'fe80::1%25eth0', ''])
+    assert.equal((await get(`/addresses/${wrong}`)).status, 404, wrong);
+  assert.deepEqual(asked, []);
+});
+
+test('the page of an address names what failed, and needs the password', async (context) => {
+  const series = () => Promise.reject(new Error('Loki is away'));
+  const failing = await open(context, { series });
+  const { status, body } = await failing('/addresses/203.0.113.7');
+  assert.equal(status, 200);
+  assert.match(body, /„Geblockt“ konnte nicht abgefragt werden: Loki is away/);
+  assert.doesNotMatch(body, /Keine Abfrage hat/);
+  const closed = await open(context, { password: 'secret' });
+  assert.equal((await closed('/addresses/203.0.113.7')).status, 401);
+});
+
+test('only with a password, reports and logs offer to mark values as known', async (context) => {
+  const one = report();
+  one.sections[0]!.counts[0]!.entries = [
+    { fields: [['Quelle', '203.0.113.7']], count: 3, isNew: true },
+    { fields: [['Quelle', '0.0.0.0/0']], count: 2, isNew: false },
+    { fields: [['Anderes', 'x']], count: 1, isNew: false },
+  ];
+  const lines = async () => [{ time: created, labels: { src: '203.0.113.7' }, text: 'x' }];
+  const headers = { authorization: `Basic ${Buffer.from(':secret').toString('base64')}` };
+  const get = await open(context, { password: 'secret', reports: [one], lines });
+  for (const path of ['/', '/logs?query=blocked&hours=6&text=a+b'])
+    assert.equal((await get(path, { headers })).body.match(/href="\/known\?/g)?.length, 1, path);
+  const logs = (await get('/logs?query=blocked&hours=6&text=a+b', { headers })).body;
+  const link = /href="(\/known\?[^"]*)"/.exec(logs)![1]!.replaceAll('&amp;', '&');
+  const { body } = await get(link, { headers });
+  assert.match(body, /name="from" value="\/logs\?query=blocked&amp;hours=6&amp;text=a\+b"/);
+
+  const without = await open(context, { reports: [one], lines });
+  for (const path of ['/', '/logs']) assert.doesNotMatch((await without(path)).body, /\/known/);
+  assert.equal((await without('/known?query=blocked&match.src=x')).status, 404);
+  assert.equal((await without('/known', { method: 'POST' })).status, 405);
 });

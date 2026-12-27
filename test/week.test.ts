@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseConfig, type Secrets } from '../src/config.ts';
+import { parseConfig, type Query, type Secrets } from '../src/config.ts';
 import { LokiError } from '../src/loki.ts';
 import { renderText, reportTitle } from '../src/report.ts';
 import type { RunOptions } from '../src/run.ts';
@@ -189,6 +189,22 @@ test('Claude gets the development without addresses, and its failure leaves the 
   const without = (await runWeek(failing)).report;
   assert.equal(without.sections[0]!.total, 350);
   assert.equal(without.problems.length, 1);
+});
+
+test('what is not for Claude stays out of the weekly summary as well', async () => {
+  const loki = lokiWith({ hunter2: [...same(20), ...same(50)] });
+  const inputOf = async (change: (query: Query) => void) => {
+    const { config, claude, options } = setUp('claude: { language: de }');
+    change(config.queries[0]!);
+    const { report } = await runWeek(options(loki));
+    assert.deepEqual(report.sections[0]!.counts[0]!.entries[0]!.fields, [['host', 'hunter2']]);
+    return claude.calls()[0]!.input;
+  };
+  const hidden = await inputOf((query) => (query.private = ['host']));
+  assert.match(hidden, /"average_per_day": 50/);
+  assert.ok(!hidden.includes('hunter2'));
+  const without = await inputOf((query) => (query.claude = false));
+  assert.ok(!/hunter2|Fehler/.test(without));
 });
 
 test('no logs or no Loki is a failed weekly report', async () => {

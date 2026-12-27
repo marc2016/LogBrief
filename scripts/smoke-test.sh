@@ -35,6 +35,16 @@ docker run --rm --network none --read-only --entrypoint node "$image" -e "
     console.log(country, provider);
     process.exit(country === 'US' && /Google/.test(provider) ? 0 : 1);
   })"
+echo "- knows attackers without a network"
+docker run --rm --network none --read-only --entrypoint node "$image" -e "
+  const [first] = require('node:fs').readFileSync('/app/lists/ipsum.txt', 'utf8').split('\\n');
+  import('/app/src/blocklist.ts').then(({ blocklistIn }) => {
+    const isBad = blocklistIn('/data');
+    process.exit(isBad(first) && !isBad('8.8.8.8') ? 0 : 1);
+  })"
+echo "- brings the templates along"
+docker run --rm --entrypoint node "$image" -e "
+  import('/app/src/examples.ts').then(({ examples }) => process.exit(examples().length > 0 ? 0 : 1))"
 echo "- serves, is healthy and stops at once"
 docker run -d --name "$name" "${options[@]}" "$image" >/dev/null
 sleep 3

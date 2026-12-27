@@ -10,11 +10,19 @@ import {
   type Development,
   type Draft,
   failureReport,
+  fieldsOf,
   type ReportCount,
   type ReportEntry,
   type ReportSection,
 } from './report.ts';
-import { finish, messageOf, rateAndFinish, type RunOptions, type RunResult } from './run.ts';
+import {
+  finish,
+  messageOf,
+  rateAndFinish,
+  readyOrigins,
+  type RunOptions,
+  type RunResult,
+} from './run.ts';
 import {
   countLines,
   filteredLines,
@@ -129,7 +137,7 @@ function risingValues(
     const { entries, truncated } = result.counts[index]!;
     return {
       ...one,
-      values: new Map(entries.map((entry) => [keyOf(entry.values), entry.count])),
+      values: new Map(entries.map((entry) => [keyOf(settings, entry.values), entry.count])),
       // What is missing in a list that was cut off had at most as many lines as its last one.
       // For this week it counts as nothing, so that no rise is made up.
       missing: truncated && !one.now ? (entries.at(-1)?.count ?? 0) : 0,
@@ -151,9 +159,7 @@ function risingValues(
     if (isNew && settings.new === 'ignore') continue;
     const values = JSON.parse(key) as string[];
     rising.push({
-      fields: settings.by.flatMap((field, f): [string, string][] =>
-        values[f] ? [[config.field_names[field] ?? field, values[f]]] : [],
-      ),
+      fields: fieldsOf(config, query, settings.by, values),
       count: sum(of(counts.filter(({ now }) => now))),
       isNew,
       week: development,
@@ -162,7 +168,7 @@ function risingValues(
   const growth = ({ week }: ReportEntry) => week!.perDay - (week!.before ?? 0);
   rising.sort((a, b) => growth(b) - growth(a));
   return {
-    title: countTitle(config, settings),
+    title: countTitle(config, query, settings),
     entries: rising.slice(0, shownRises),
     different: rising.length,
     otherNew: rising.slice(shownRises).filter(({ isNew }) => isNew).length,
@@ -213,6 +219,7 @@ export async function runWeek(options: RunOptions): Promise<RunResult> {
   const fail = (kind: 'empty' | 'failed', problems: string[]) =>
     finish(options, { ...failureReport(config, now, window, kind, problems), kind: 'week' });
 
+  if (config.queries.length === 0) return fail('failed', [t.noQueries]);
   let days: LoggedDay[];
   try {
     days = await findDays(loki, config, now);
@@ -248,5 +255,5 @@ export async function runWeek(options: RunOptions): Promise<RunResult> {
   const whole = (part: LoggedDay[]) => part.filter((one) => one.whole).length;
   if (whole(days.slice(week)) < fewestDays) draft.note = t.week.fewDays;
   else if (whole(days.slice(0, week)) < fewestDays) draft.note = t.week.noComparison;
-  return rateAndFinish(options, draft);
+  return rateAndFinish(options, draft, await readyOrigins(options, window.start));
 }

@@ -43,8 +43,9 @@ You need Loki, Alloy and LogBrief on one machine, for example from
 4. Put [`compose.yaml`](compose.yaml), [`config.alloy`](config.alloy) and
    [`.env.example`](.env.example) as `.env` into a folder of their own there, adapt `.env`, and
    start it with `docker compose up -d`.
-5. **In LogBrief**, take over `queries` and `field_names` from
-   [`config.example.yaml`](config.example.yaml), in `config.yaml` or in the web interface.
+5. **In LogBrief** there is nothing to do: within an hour it finds the logs and uses the queries of
+   [`config.example.yaml`](config.example.yaml) by itself. The page "Queries" of the settings has a
+   button to look at once.
 6. See whether it works, without sending anything:
 
    ```bash

@@ -1,0 +1,47 @@
+// For the Alloy on the machine with Loki: add this to its config.alloy. It only takes logs.
+// Who can reach this port can deliver lines, but read nothing, unlike with the port of Loki.
+
+loki.source.api "homeassistant" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3502
+  }
+  use_incoming_timestamp = true
+  forward_to             = [loki.process.homeassistant.receiver]
+}
+
+loki.process "homeassistant" {
+  // An app on Home Assistant OS sends the logs of the whole system. Of those, only Home
+  // Assistant itself is needed. The file of Home Assistant Container has no such label.
+  stage.match {
+    selector            = "{container_name!=\"\", container_name!=\"homeassistant\"}"
+    action              = "drop"
+    drop_counter_reason = "other_container"
+  }
+  stage.match {
+    selector            = "{container_name=\"\", filename=\"\"}"
+    action              = "drop"
+    drop_counter_reason = "system"
+  }
+
+  // Whatever the sender claims, its lines are those of Home Assistant.
+  stage.label_keep {
+    values = ["job"]
+  }
+  stage.static_labels {
+    values = { job = "homeassistant" }
+  }
+
+  // The system log has the lines with their colours.
+  stage.replace {
+    expression = "(\\x1b\\[[0-9;]*m)"
+    replace    = ""
+  }
+  forward_to = [loki.write.homeassistant.receiver]
+}
+
+loki.write "homeassistant" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

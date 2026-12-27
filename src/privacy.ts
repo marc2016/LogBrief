@@ -1,5 +1,5 @@
-// Replaces IP addresses by placeholders before anything leaves the machine, and puts them
-// back afterwards. The placeholders tell only whether an address is internal.
+// Replaces IP addresses and private values by placeholders before anything leaves the machine,
+// and puts them back afterwards. The placeholders tell only whether an address is internal.
 import { type BlockList, isIP } from 'node:net';
 import { type Config, networkList } from './config.ts';
 
@@ -26,14 +26,42 @@ export const isListed = (list: BlockList, address: string) =>
 /** Whether an address belongs to no one on the internet. */
 export const isInternal = (address: string) => isListed(internal, address);
 
-const placeholder = /\b(INT|EXT)-(\d+)\b/g;
+const placeholder = /\b(INT|EXT|NAME)-(\d+)\b/g;
+
+/** A value that Claude must not get, in what is otherwise meant for it. */
+export class PrivateValue {
+  readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+
+  /** Nothing gets out if somebody forgets to replace it. */
+  toJSON(): string {
+    return '(hidden)';
+  }
+}
 
 export interface Privacy {
   hide(text: string): string;
+  /** Replaces a whole value, whatever it is. */
+  hideValue(value: string): string;
   restore(text: string): string;
 }
 
-export function createPrivacy(config: Config['privacy']): Privacy {
+const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+
+/** @param names private values that are also replaced within texts, such as earlier answers */
+export function createPrivacy(config: Config['privacy'], names: readonly string[] = []): Privacy {
+  // The longest first, because one may be part of another.
+  const known = [...new Set(names)].filter(Boolean).sort((a, b) => b.length - a.length);
+  const nameIn =
+    known.length > 0
+      ? new RegExp(
+          `(?<![\\p{L}\\p{N}_])(?:${known.map(escaped).join('|')})(?![\\p{L}\\p{N}_])`,
+          'gu',
+        )
+      : undefined;
   const keep = networkList(config.keep);
   const listed = Array.isArray(config.replace) ? networkList(config.replace) : undefined;
   const placeholders = new Map<string, string>();
@@ -47,16 +75,20 @@ export function createPrivacy(config: Config['privacy']): Privacy {
     return config.replace === 'all';
   }
 
-  function hideAddress(address: string): string {
-    if (!isHidden(address)) return address;
-    let name = placeholders.get(address);
+  function replaced(kind: 'INT' | 'EXT' | 'NAME', value: string): string {
+    // An address may also have been typed as a name.
+    const key = kind === 'NAME' ? `name ${value}` : value;
+    let name = placeholders.get(key);
     if (!name) {
-      name = `${isListed(internal, address) ? 'INT' : 'EXT'}-${placeholders.size + 1}`;
-      placeholders.set(address, name);
-      originals.set(name, address);
+      name = `${kind}-${placeholders.size + 1}`;
+      placeholders.set(key, name);
+      originals.set(name, value);
     }
     return name;
   }
+
+  const hideAddress = (address: string) =>
+    isHidden(address) ? replaced(isListed(internal, address) ? 'INT' : 'EXT', address) : address;
 
   /** Handles a run of characters that addresses are made of. */
   function hideRun(run: string): string {
@@ -76,12 +108,26 @@ export function createPrivacy(config: Config['privacy']): Privacy {
     );
   }
 
+  const hideRest = (text: string) =>
+    text
+      // A log line that contains something like a placeholder must not be mixed up with one.
+      .replace(placeholder, '$1_$2')
+      .replace(/[0-9A-Fa-f:.]{2,}/g, hideRun);
+
+  /** The names first, because they may contain anything, also an address. */
+  function hide(text: string): string {
+    let result = '';
+    let end = 0;
+    for (const match of nameIn ? text.matchAll(nameIn) : []) {
+      result += hideRest(text.slice(end, match.index)) + replaced('NAME', match[0]);
+      end = match.index + match[0].length;
+    }
+    return result + hideRest(text.slice(end));
+  }
+
   return {
-    hide: (text) =>
-      text
-        // A log line that contains something like a placeholder must not be mixed up with one.
-        .replace(placeholder, '$1_$2')
-        .replace(/[0-9A-Fa-f:.]{2,}/g, hideRun),
+    hide,
+    hideValue: (value) => replaced('NAME', value),
     restore: (text) => text.replace(placeholder, (name) => originals.get(name) ?? name),
   };
 }

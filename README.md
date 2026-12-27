@@ -33,6 +33,12 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
   Loki, Alloy and a Grafana dashboard
 - [`examples/nginx-proxy-manager/`](examples/nginx-proxy-manager/): who reached which service
   through the reverse proxy, also if it runs on another machine
+- [`examples/logins/`](examples/logins/): failed logins to Nextcloud and by SSH, with a message at
+  once when they pile up
+- [`examples/pi-hole/`](examples/pi-hole/): which devices ask, what is blocked, and what Pi-hole
+  complains about
+- [`examples/home-assistant/`](examples/home-assistant/): refused logins, banned addresses and
+  errors
 - [`examples/generic/`](examples/generic/): a start for other logs
 
 ## How it works
@@ -52,6 +58,9 @@ report comes without a rating.
 What is new in a count set to `new: alert`, such as a port that can be reached from the outside
 for the first time, does not wait for the next morning: the same checks send it at once. Claude
 is not asked for that; the next daily report has it again, with the rating.
+
+The same goes for a count with a `burst`, when many lines with the same values come within a short
+time, such as failed logins from one address.
 
 ### Weekly report
 
@@ -83,7 +92,8 @@ bash install.sh
 
 The script asks for everything in a menu, in German or English, writes `.env` and
 `config.yaml`, and starts LogBrief with Docker Compose. It sets up either everything
-for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs.
+for IPFire (with Loki, Alloy and Grafana) or LogBrief alone next to a Loki that already runs, with
+the queries of one of the examples.
 If Docker is missing on Linux, it offers to install it. Run it again to see a trial report, to
 change settings or to update.
 
@@ -104,7 +114,7 @@ curl -fsSL $from/config.example.yaml -o config.yaml
 curl -fsSL $from/.env.example -o .env && chmod 600 .env
 ```
 
-For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
+For one of the examples, take its `config.example.yaml` as `config.yaml`.
 
 1. Create a token with `claude setup-token` on a machine with Claude Code and put it into
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
@@ -113,7 +123,7 @@ For IPFire, take `examples/ipfire/config.example.yaml` as `config.yaml`.
    as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. For ntfy, think of a topic that
    cannot be guessed, put it there as `NTFY_TOPIC` and subscribe to it in the ntfy app. Without
    any, the reports are only in the web interface.
-3. Adapt `config.yaml`: the address of Loki and your queries. Inside the container,
+3. Adapt `config.yaml`: the address of Loki, and queries for logs without a template. Inside the container,
    `localhost` is the container itself, so use the name or address of the machine.
 4. Check it, try it and start it:
 
@@ -134,28 +144,61 @@ report at once.
 | Section       | What it sets                                                                          |
 | ------------- | ------------------------------------------------------------------------------------- |
 | `source`      | Address of Loki, and lines that must always exist (`heartbeat`)                       |
-| `queries`     | Any number of LogQL queries, the fields in them (`regex` or `logfmt`), what to count  |
+| `templates`   | Which of the queries that LogBrief brings along are used (`detect`, `off`)            |
+| `queries`     | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count       |
 | `field_names` | What the fields are called in the report                                              |
 | `schedule`    | Time, period and time zone, and the day of the weekly report (`weekly`)               |
-| `watch`       | Checks during the day: how often, new values (`alerts`), missing logs (`silence`)     |
+| `watch`       | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)         |
 | `compare`     | For how many days something counts as seen                                            |
 | `known`       | Devices and addresses that are not reported                                           |
 | `services`    | The service behind a domain, where it is not recognised                               |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list  |
 | `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
+| `blocklist`   | Marking addresses that are known for attacks (`enabled`)                              |
 | `own`         | Finding and marking your own public address (`detect`), further ones (`addresses`)    |
-| `claude`      | Model, language of the report (`de`, `en`) and hints about your network               |
+| `claude`      | Model, language of the report (`de`, `en`), hints about your network, question limit  |
 | `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                       |
 | `web`         | The web interface                                                                     |
 | `storage`     | Where reports are kept and for how long                                               |
 
 `new: alert` on a count is what puts new values at the very top and sends them
 within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
-first daily report to compare with. That is decided by comparing
+first daily report to compare with. With `new_by`, only some of the fields decide what is new, and
+`remember_days` on a count remembers its values for longer. That is decided by comparing
 the numbers, not by Claude.
+
+`burst: { lines: 10, within: 10m }` on a count sends a message as soon as so many lines with the
+same values, such as the same address, come within that time. It needs no earlier report. What goes
+on is sent again after a day. `watch.alerts: false` turns that off as well.
+
+`private: [user]` on a query keeps the values of these fields from Claude, which gets placeholders
+such as `NAME-1`. It then applies to fields of that name in all queries. The finished report has the
+values.
 
 Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both
 can also be set in the web interface.
+
+### Templates
+
+LogBrief brings along the queries of its [examples](examples/), except the generic one. It looks in
+Loki at the start and once an hour for logs with the labels that the example gives them. If there
+were lines within the last seven days, the queries are used from then on, and an update of LogBrief
+updates them as well. The page "Queries" of the settings shows what was found. Each query can go to
+the report and Claude, only to the report, or nowhere; in `config.yaml`:
+
+```yaml
+templates:
+  detect: true # false: only the queries below
+  off: [npm-streams, pi-hole] # queries, or whole examples by their folder
+  without_claude: [blocked]
+```
+
+- A query of your own goes before a template with the same name or the same `logql`. If it is an
+  unchanged copy of the template, the template replaces it, so that it stays up to date.
+- Claude also gets the hints of the examples that are used, after your own.
+- Firewalls see thousands of addresses. Raise `source.max_series` and `max_query_series` in Loki,
+  as [the IPFire example](examples/ipfire/) does.
+- For logs with other labels, copy the queries and adapt them.
 
 ### Country and provider
 
@@ -169,6 +212,27 @@ Nobody is told which addresses you look up. The lists come from
 The country is an estimate, and with a VPN it is that of the VPN. Claude gets neither, unless you
 set `origin.claude: true`; the address itself stays hidden then as well.
 `origin.enabled: false` turns all of it off.
+
+### Known attackers
+
+Public addresses that are known for attacks are marked with `auf Angreiferliste` or
+`on a blocklist` in reports, messages, logs and on the map. The report also names in a place of its
+own which of them got through to a service: these are the queries that the [map](#map) knows as
+`reached`.
+
+The list is [IPsum](https://github.com/stamparm/ipsum) (public domain), with the addresses that are
+on at least three of more than 30 public lists. LogBrief searches it itself and tells nobody which
+addresses you look up. It comes with the image and is renewed from GitHub once a day. If that is not
+possible for 14 days, nothing is marked any more, because addresses change hands; the start page then
+says so.
+
+- A mark is a hint, no proof. Harmless scanners of research projects are on the list as well, and
+  somebody may have got the address of an earlier attacker.
+- There are only IPv4 addresses on it.
+- Marks alone cause no message during the day and do not change the status of a report. Scanners
+  reach every public service many times a day.
+- Claude is told that a placeholder stands for a listed address, but not the address.
+- `blocklist.enabled: false` turns it off.
 
 ### Your own address
 
@@ -208,6 +272,33 @@ password, everybody who can open the page can also press the button.
 At first it can be reached only from the machine itself. For the home network, set in `.env`
 `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
 the internet.
+
+### Questions to Claude
+
+Below what has to be done, every report has a field to ask Claude about it, such as "What was that
+at three o'clock last night?". The answer appears there and is kept with the report, and a further
+question can refer to it.
+
+For that, Claude gets the summary of the report and the same counts once more by the hour, which
+LogBrief reads from Loki at that moment. With periods of more than two days the sections are longer.
+Claude still gets no log lines, so it can say who came when and how often, but not what exactly a
+line said. If Loki no longer has the time of an older report, the summary has to do.
+
+Each question uses some of your Claude subscription or API credit. LogBrief takes 20 within 24
+hours; `claude.questions_per_day` changes that, and 0 turns questions off. Without a password,
+everybody who can open the page can also ask. Queries and values that Claude does not get for the
+report (`claude: false`, `without_claude`, `private`) are kept from it here as well.
+
+### Addresses
+
+Tap an IP address in a report, in the logs or on the map to see everything about it on one page:
+country and provider, its first and last line, how often each query found it and when, the services
+it reached, and what the firewall or the intrusion prevention said about it. Own devices have such
+a page as well, and known ones are not left out there.
+
+The page looks back 7 days, or 24 hours or 30 days if you choose so. It can only show what Loki
+still has; the example for IPFire keeps 31 days. It finds the address where it is a field of a
+query, not in the rest of a line.
 
 ### Map
 
@@ -256,6 +347,16 @@ All other logos are part of LogBrief, so nobody else learns which services you r
 [Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners, shown only to
 name the service. LogBrief is not connected to any of them.
 
+### Known devices
+
+With a password, the crossed-out bell next to a value in a report or in the logs marks it as known.
+You choose which of the values have to match, such as only the address or the address with its port,
+and for which queries. From the next report on, such lines are left out, as with `known` in
+`config.yaml`, and there are no instant messages about them either.
+
+The settings list everything known under "Known devices", where each entry can be removed again.
+After the first change there, that list goes before the one in `config.yaml`, like all settings.
+
 ### Settings
 
 With a password, the gear leads to the settings: delivery, Claude, time, monitoring, known
@@ -282,14 +383,15 @@ files and applies at once.
 
 - **Log lines are untrusted.** Anybody who can reach a logged service can write text into
   your logs. LogBrief cleans it, disables links and never lets it decide what is reported.
-- **Claude gets only the summary**: counts and the values counted by, no log lines. Claude Code
-  runs without tools, files and settings and without your other secrets. It has to reach the
+- **Claude gets only counts** and the values counted by, no log lines. For questions these are
+  also counts by the hour. Claude Code runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
   cannot open connections. If you want to enforce it, allow the container only Loki, your
   delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, for your
   own address `api.ipify.org`, and for country and provider `github.com` and
   `release-assets.githubusercontent.com` in your firewall.
-- Only IP addresses are replaced. Host and user names go to Claude if you count by them.
+- Only IP addresses and fields under `private` are replaced. Other host and user names go to Claude
+  if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
   Pushover, too, gets the report as readable text.

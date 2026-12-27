@@ -1,0 +1,5 @@
+- [x] 1.1 Share the downloading of lists, and look up addresses in the blocklist, with tests
+- [x] 1.2 Settings in the file and in the web interface
+- [x] 2.1 Marks in reports and messages, accesses that got through, and what Claude gets
+- [x] 2.2 Marks in the web interface and on the map
+- [x] 2.3 The list in the image, and the README

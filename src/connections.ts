@@ -21,6 +21,8 @@ export interface Connection {
   provider: string;
   /** It is the public address of the own connection. */
   own?: true;
+  /** It is on the list of known attackers. */
+  listed?: true;
   /** Empty for what the firewall blocked. */
   to: string;
   kind: ConnectionKind;
@@ -165,13 +167,14 @@ export async function readConnections(
       return counted.map((one) => {
         const address = isIP(one.from) !== 0 && !one.from.includes('%');
         const internal = address && isInternal(one.from);
-        const { country = '', provider = '', own } = findOrigin(one.from) ?? {};
+        const { country = '', provider = '', own, listed } = findOrigin(one.from) ?? {};
         return {
           ...one,
           kind: connections.kind,
           country: internal || own ? 'LAN' : country,
           provider,
           ...(own && { own }),
+          ...(listed && { listed }),
         };
       });
     } catch (error) {
@@ -180,7 +183,11 @@ export async function readConnections(
     }
   };
   const all = together((await Promise.all(config.queries.map(read))).flat());
-  const rest = all.slice(mostConnections).map((one) => ({ ...one, from: '', provider: '' }));
+  const rest = all.slice(mostConnections).map(({ listed: _, ...one }) => ({
+    ...one,
+    from: '',
+    provider: '',
+  }));
   return {
     starts,
     connections: together([...all.slice(0, mostConnections), ...rest]),

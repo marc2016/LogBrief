@@ -1,4 +1,5 @@
 // One run from Loki to the delivered report.
+import { updateBlocklist } from './blocklist.ts';
 import { claudeCode } from './claude-code.ts';
 import { ClaudeError, type Rating, rate } from './claude.ts';
 import { compare, emptyState, loadState, nextWindow, remember, saveState } from './compare.ts';
@@ -6,7 +7,7 @@ import type { Config, Secrets } from './config.ts';
 import { type Delivered, deliver } from './delivery.ts';
 import { knownFilter } from './known.ts';
 import type { Loki, LokiSeries } from './loki.ts';
-import { updateOrigins } from './origins.ts';
+import { type FindOrigin, updateOrigins } from './origins.ts';
 import { originsSince, updateOwnAddress } from './own.ts';
 import { createPrivacy } from './privacy.ts';
 import {
@@ -19,6 +20,7 @@ import {
   type QueryFailure,
   type Report,
   summaryForClaude,
+  visibleForClaude,
 } from './report.ts';
 import { loadOutage, removeOldReports, saveReport, statePath } from './storage.ts';
 import { countLines, countOverTime, filteredLines, type QueryResult, runQuery } from './summary.ts';
@@ -94,16 +96,32 @@ export async function finish(options: RunOptions, report: Report): Promise<RunRe
   return { report, arrived: arrived && (delivers || saved) };
 }
 
+/** Downloads what tells about addresses if it is time to, and gives access to it. */
+export async function readyOrigins(
+  { config, now, log }: Pick<RunOptions, 'config' | 'now' | 'log'>,
+  start: number,
+): Promise<FindOrigin> {
+  const { directory } = config.storage;
+  await Promise.all([
+    config.origin.enabled && updateOrigins(directory, log),
+    config.blocklist.enabled && updateBlocklist(directory, log),
+    updateOwnAddress(config, now, log),
+  ]);
+  return originsSince(config, start);
+}
+
 /** Adds the origins of addresses and the rating, then keeps and sends the report. */
-export async function rateAndFinish(options: RunOptions, draft: Draft): Promise<RunResult> {
-  const { config, secrets, now, log } = options;
-  if (config.origin.enabled) await updateOrigins(config.storage.directory, log);
-  await updateOwnAddress(config, now, log);
-  draft.origins = originsOf(draft, originsSince(config, draft.window.start));
+export async function rateAndFinish(
+  options: RunOptions,
+  draft: Draft,
+  findOrigin: FindOrigin,
+): Promise<RunResult> {
+  const { config, secrets, log } = options;
+  draft.origins = originsOf(draft, findOrigin);
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      rating = await rate(summaryForClaude(draft, config.origin.claude), {
+      rating = await rate(summaryForClaude(visibleForClaude(draft, config), config), {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),
@@ -147,6 +165,9 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const outage = config.watch.silence !== undefined && loadOutage(config.storage.directory);
   if (outage) problems.push(outageText(config, outage));
 
+  if (config.queries.length === 0)
+    return finish(options, failureReport(config, now, window, 'failed', [t.noQueries]));
+
   const results: QueryResult[] = [];
   const failures: QueryFailure[] = [];
   for (const query of config.queries) {
@@ -178,9 +199,10 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const days = config.compare.remember_days;
   const compared = results.map((result) => compare(result, state.queries[result.name], days));
   const start = Math.min(...results.map((result) => result.window.start));
-  const draft = draftReport(config, now, { start, end: now }, compared, failures);
+  const findOrigin = await readyOrigins(options, start);
+  const draft = draftReport(config, now, { start, end: now }, compared, failures, findOrigin);
   draft.problems.unshift(...problems);
-  const done = await rateAndFinish(options, draft);
+  const done = await rateAndFinish(options, draft, findOrigin);
   // What nobody has been told yet must count as new again in the next run.
   if (done.arrived) saveState(statePath(config.storage.directory), remember(state, results, days));
   return done;
