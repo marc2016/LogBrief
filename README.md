@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/logo-dark.svg">
+  <img src=".github/logo-light.svg" alt="" width="96">
+</picture>
+
 # LogBrief
 
 A short report on your logs, every morning. LogBrief has Loki count what happened, compares
@@ -223,7 +228,8 @@ services:
 
 An own logo is the address of a PNG, JPEG, WebP, AVIF, GIF, ICO or SVG file of at most 1 MB, at home
 or on the internet. LogBrief downloads it once, keeps it in `/data/logos` and serves it itself. In
-the settings it says at once if that does not work, and saving there again renews the logo.
+the settings it says at once if that does not work, and saving there again renews the logo. The
+address of a file on GitHub works as it is in the browser (`github.com/…/blob/…`).
 
 All other logos are part of LogBrief, so nobody else learns which services you run. They come from
 [Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners, shown only to
@@ -248,6 +254,8 @@ files and applies at once.
 - What you set there is kept in `/data/settings.json` and **goes before `config.yaml` and
   `.env`**. Only what differs from the files is kept, and each page can be put back to them.
   `logbrief check` names what the web interface sets.
+- Each way of delivery has a button that saves and sends a test message at once. The page then says
+  whether the service took it, or why not.
 - One button takes over the credentials from `.env`, including `WEB_PASSWORD`. LogBrief then no
   longer needs them there. The `compose.yaml` of this repository still reads `WEB_BIND` from that
   file, so leave the file there, or take `env_file` out of an own Compose file.

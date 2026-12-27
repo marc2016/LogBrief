@@ -1,0 +1,4 @@
+- [x] 1.1 Logo in the header and on the map
+- [x] 1.2 Icons for the browser tab and the home screen, without the password
+- [x] 1.3 Logo in the README
+- [x] 1.4 Looked at in the browser, light and dark, on a desktop and in the size of a phone

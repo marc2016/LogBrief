@@ -75,3 +75,8 @@ download it once, keep it if it is a picture of at most 1 MB, and show it instea
 
 - **WHEN** somebody opens the logo on its own
 - **THEN** the script does not run
+
+#### Scenario: A file on GitHub
+
+- **WHEN** the address is that of the page of a picture on GitHub, as the browser shows it
+- **THEN** LogBrief gets the picture itself
