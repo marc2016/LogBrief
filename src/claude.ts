@@ -48,6 +48,7 @@ You get counts as JSON, made by a script. Rules:
 - "alerts" are things that turned up for the first time. Explain what each means and how to check whether it is intended. With alerts, the status is at least "attention".
 - "(origin)" after a field name marks the country and provider of that address, from a public list. The country is an estimate, and it alone is no reason for suspicion.
 - "(own)" after a field name marks the public address of this network itself. What comes from it are usually its own devices that open a service by its public name.
+- "(blocklist)" after a field name marks an address that is on a public list of known attackers and scanners. They try every public address all the time, so being blocked or refused is normal. "reached_from_blocklist" are accesses from them that a service answered. Often that is only a scanner that looked at a start page; say so, and explain how to check it if the service or the number makes it look like more.
 - "previous_total" is the count of the run before. "new" marks values that were not there before.
 - Blocked scans and login attempts from outside are normal on the internet. They are no reason for concern unless something stands out.
 - Say only what the numbers show. If you suspect something, call it a suspicion.

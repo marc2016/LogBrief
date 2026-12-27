@@ -150,6 +150,12 @@ export function placeLists(directory: string): void {
   writeFileSync(join(directory, 'origins', 'iptoasn-asn.mmdb'), providerList);
 }
 
+/** Puts a list of known attackers into a data directory. */
+export function placeBlocklist(directory: string, ...addresses: string[]): void {
+  mkdirSync(join(directory, 'blocklist'), { recursive: true });
+  writeFileSync(join(directory, 'blocklist', 'ipsum.txt'), `${addresses.join('\n')}\n`);
+}
+
 /** The smallest pictures; the second one would run a script if it were a page. */
 export const pictures = {
   png: Buffer.from(

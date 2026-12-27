@@ -3,7 +3,8 @@
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
 import { type Config, fieldName, type Query } from './config.ts';
-import { type FindOrigin, type Origin, originText } from './origins.ts';
+import { connectionsOf } from './connections.ts';
+import { type FindOrigin, fullOriginText, type Origin, originText } from './origins.ts';
 import { PrivateValue } from './privacy.ts';
 import type { Timeline, Window } from './summary.ts';
 import { type Language, type Status, texts } from './texts.ts';
@@ -66,6 +67,8 @@ export interface Report {
   alerts: Notable[];
   /** Values of these counts in their first run. */
   baseline: Notable[];
+  /** What reached a service from an address on the blocklist. Missing in older reports. */
+  gotThrough?: Notable[] | undefined;
   problems: string[];
   rating?: Rating | undefined;
   sections: ReportSection[];
@@ -96,6 +99,7 @@ export function draftReport(
   window: Window,
   results: readonly ComparedQuery[],
   failures: readonly QueryFailure[],
+  findOrigin: FindOrigin = () => undefined,
 ): Draft {
   const t = texts[config.claude.language];
   const titleOf = (name: string) =>
@@ -108,11 +112,18 @@ export function draftReport(
     window,
     alerts: [],
     baseline: [],
+    gotThrough: [],
     problems: failures.map(({ name, reason }) => t.queryFailed(titleOf(name), reason)),
     sections: [],
   };
   for (const result of results) {
     const query = config.queries.find(({ name }) => name === result.name)!;
+    const connections = connectionsOf(query);
+    const from = connections?.kind === 'reached' ? connections.from : undefined;
+    const withAddress = result.counts.filter(({ by }) => from !== undefined && by.includes(from));
+    // The one that names the service as well says more.
+    const access =
+      withAddress.find(({ by }) => by.includes(connections?.to ?? '')) ?? withAddress[0];
     const counts = result.counts.map((count, i): ReportCount => {
       const settings = query.count[i]!;
       const title = countTitle(config, query, settings);
@@ -127,6 +138,14 @@ export function draftReport(
         const notable = entries.map((entry) => ({ title, query: query.name, ...entry }));
         draft.alerts.push(...notable.filter((entry) => entry.isNew));
         if (count.first) draft.baseline.push(...notable);
+      }
+      if (count === access) {
+        const place = count.by.indexOf(from!);
+        const listed = entries.filter(
+          (_, e) => findOrigin(count.entries[e]!.values[place] ?? '')?.listed,
+        );
+        const title = titleOf(result.name);
+        draft.gotThrough!.push(...listed.map((entry) => ({ title, query: query.name, ...entry })));
       }
       const full = `${titleOf(result.name)}: ${title}`;
       if (count.truncated && compared) draft.problems.push(t.incomplete(full));
@@ -158,12 +177,18 @@ const originIn = ({ origins }: Pick<Report, 'origins'>, value: string): Origin |
 
 /** The origins of all addresses that are values in a report. */
 export function originsOf(
-  { alerts, baseline, sections }: Pick<Report, 'alerts' | 'baseline' | 'sections'>,
+  {
+    alerts,
+    baseline,
+    gotThrough = [],
+    sections,
+  }: Pick<Report, 'alerts' | 'baseline' | 'gotThrough' | 'sections'>,
   find: FindOrigin,
 ): Record<string, Origin> {
   const entries = [
     ...alerts,
     ...baseline,
+    ...gotThrough,
     ...sections.flatMap(({ counts }) => counts.flatMap((count) => count.entries)),
   ];
   const values = new Set(entries.flatMap(({ fields }) => fields.map(([, value]) => value)));
@@ -177,7 +202,8 @@ export function originsOf(
 
 /**
  * What Claude gets to see of it: counts, no log lines. Addresses are still in it, and the values
- * of private fields as PrivateValue.
+ * of private fields as PrivateValue. Country and provider depend on the configuration; whether an
+ * address is the own one or on the blocklist is always included.
  */
 export function summaryForClaude(draft: Draft, config: Config): unknown {
   const withOrigins = config.origin.claude;
@@ -192,9 +218,11 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
       if (hidden.has(name)) return [];
       const origin = originIn(draft, value);
       if (origin?.own) return [[`${name} (own)`, 'yes']];
-      return origin && withOrigins
-        ? [[`${name} (origin)`, originText(origin, draft.language)]]
-        : [];
+      const text = origin && withOrigins && originText(origin, draft.language);
+      return [
+        ...(text ? [[`${name} (origin)`, text] as [string, string]] : []),
+        ...(origin?.listed ? [[`${name} (blocklist)`, 'yes'] as [string, string]] : []),
+      ];
     });
   const shown = ([name, value]: [string, string]) =>
     [name, hidden.has(name) ? new PrivateValue(value) : value] as const;
@@ -206,6 +234,9 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
   return {
     period_hours: Math.round((draft.window.end - draft.window.start) / 360) / 10,
     alerts: draft.alerts.slice(0, 50).map((one) => ({ what: one.title, ...entry(one) })),
+    reached_from_blocklist: (draft.gotThrough ?? [])
+      .slice(0, 50)
+      .map((one) => ({ query: one.title, ...entry(one) })),
     problems: draft.problems,
     queries: draft.sections.map((section) => ({
       title: section.title,
@@ -329,7 +360,7 @@ export function testMessage(config: Config, created: number): Report {
 /** The message about new values between the daily reports. It is sent, but not kept. */
 export function alertMessage(config: Config, draft: Draft): Report {
   // Only what is new; the numbers around it and their problems are for the daily report.
-  const only = { ...draft, baseline: [], problems: [], sections: [] };
+  const only = { ...draft, baseline: [], gotThrough: [], problems: [], sections: [] };
   const report: Report = { ...finishReport(only, undefined), kind: 'new' };
   if (config.claude.enabled) report.note = texts[draft.language].ratedLater;
   return report;
@@ -406,7 +437,7 @@ export function renderText(report: Report): string {
     const [first] = fields;
     const shown = (value: string) => {
       const origin = originIn(report, value);
-      return origin ? `${value} [${originText(origin, report.language)}]` : value;
+      return origin ? `${value} [${fullOriginText(origin, report.language)}]` : value;
     };
     const values =
       fields.length === 1 && first![0] === title
@@ -442,6 +473,7 @@ export function renderText(report: Report): string {
     if (findings.length > 0) blocks.push([`${t.todo}:`, ...findings].join('\n'));
     else if (report.status === 'ok') blocks.push(t.nothingTodo);
   }
+  blocks.push(...notable(t.gotThrough, '-', report.gotThrough ?? []));
   blocks.push(...notable(t.firstRun, '-', report.baseline));
 
   const period = ({ start, end }: Window) => `${time(start)} – ${time(end)}`;

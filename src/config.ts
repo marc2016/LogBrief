@@ -232,6 +232,8 @@ const schema = z
         claude: z.boolean().default(false),
       })
       .prefault({}),
+    // Marks addresses that are known for attacks, from a list that is downloaded once a day.
+    blocklist: z.strictObject({ enabled: z.boolean().default(true) }).prefault({}),
     // The public address of the own connection, which is marked as such.
     own: z
       .strictObject({

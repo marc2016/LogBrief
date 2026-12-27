@@ -8,7 +8,10 @@ RUN npm ci --omit=dev --no-audit --no-fund
 # them itself; these are for the start and for networks that cannot reach GitHub's downloads.
 ADD https://github.com/sapics/ip-location-db/releases/download/latest/user-country.mmdb /lists/user-country.mmdb
 ADD https://github.com/sapics/ip-location-db/releases/download/latest/iptoasn-asn.mmdb /lists/iptoasn-asn.mmdb
-RUN chmod -R a+rX /lists
+# Addresses known for attacks, in the public domain (Unlicense). GitHub does not say how old the
+# list is, but LogBrief has to know; this runs whenever the list is another one.
+ADD https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt /lists/ipsum.txt
+RUN touch /lists/ipsum.txt && chmod -R a+rX /lists
 
 FROM node:26-slim
 # Claude Code is not part of the image, see src/claude-code.ts.

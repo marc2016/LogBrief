@@ -247,6 +247,7 @@ export function mapData(
       play,
       pause,
       noOrigins,
+      listed: t.listed,
       everything: everything(mark),
       firstOnly: firstOnly(mark),
     },

@@ -1,4 +1,5 @@
 // One run from Loki to the delivered report.
+import { updateBlocklist } from './blocklist.ts';
 import { claudeCode } from './claude-code.ts';
 import { ClaudeError, type Rating, rate } from './claude.ts';
 import { compare, emptyState, loadState, nextWindow, remember, saveState } from './compare.ts';
@@ -151,11 +152,16 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const days = config.compare.remember_days;
   const compared = results.map((result) => compare(result, state.queries[result.name], days));
   const start = Math.min(...results.map((result) => result.window.start));
-  const draft = draftReport(config, now, { start, end: now }, compared, failures);
+  const { directory } = config.storage;
+  await Promise.all([
+    config.origin.enabled && updateOrigins(directory, log),
+    config.blocklist.enabled && updateBlocklist(directory, log),
+    updateOwnAddress(config, now, log),
+  ]);
+  const findOrigin = originsSince(config, start);
+  const draft = draftReport(config, now, { start, end: now }, compared, failures, findOrigin);
   draft.problems.unshift(...problems);
-  if (config.origin.enabled) await updateOrigins(config.storage.directory, log);
-  await updateOwnAddress(config, now, log);
-  draft.origins = originsOf(draft, originsSince(config, start));
+  draft.origins = originsOf(draft, findOrigin);
 
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
@@ -163,7 +169,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
       const visible = compared.filter(
         ({ name }) => config.queries.find((query) => query.name === name)!.claude,
       );
-      const seen = draftReport(config, now, { start, end: now }, visible, failures);
+      const seen = draftReport(config, now, { start, end: now }, visible, failures, findOrigin);
       const forClaude = { ...seen, problems: draft.problems, origins: draft.origins };
       rating = await rate(summaryForClaude(forClaude, config), {
         config: config.claude,

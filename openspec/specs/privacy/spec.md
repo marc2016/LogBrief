@@ -41,6 +41,16 @@ are to be replaced SHALL be replaced in any case.
 - **WHEN** `origin.claude` is on and all addresses are replaced
 - **THEN** Claude gets country and provider next to the placeholder
 
+### Requirement: Matches with the blocklist
+
+Claude SHALL be told which addresses are on the blocklist. Addresses that are to be replaced
+SHALL be replaced in any case.
+
+#### Scenario: A listed address
+
+- **WHEN** all addresses are replaced and one of them is on the list
+- **THEN** Claude gets the placeholder with the mark, but not the address
+
 ### Requirement: Private fields
 
 Claude SHALL get only placeholders for the values of fields that a query names as `private`, and

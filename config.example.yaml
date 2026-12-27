@@ -105,6 +105,11 @@ origin:
   enabled: true
   claude: false # true: Claude gets them too, even if it does not get to see the address
 
+# Marks addresses that are known for attacks. The public list (300 KB) is renewed from GitHub
+# once a day and searched by LogBrief itself. Claude learns of a mark, but not of the address.
+blocklist:
+  enabled: true
+
 # Marks the public address of your own connection. Once an hour LogBrief asks api.ipify.org for it.
 own:
   detect: true

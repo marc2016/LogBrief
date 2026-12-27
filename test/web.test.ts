@@ -11,7 +11,7 @@ import { Runs } from '../src/serve.ts';
 import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { Settings } from '../src/settings.ts';
 import { createHandler } from '../src/web.ts';
-import { noSeries, temporary, placeLists } from './helpers.ts';
+import { noSeries, temporary, placeBlocklist, placeLists } from './helpers.ts';
 
 const nbsp = '\u00a0';
 const evil = '<script>alert(1)</script>';
@@ -64,6 +64,7 @@ async function open(
     runs?: Runs;
     alerts?: AlertState['alerts'];
     lists?: boolean;
+    blocklist?: string[];
     /** Own addresses and when they were last seen. */
     own?: Record<string, number>;
   } = {},
@@ -85,6 +86,7 @@ web: {}
 `,
   );
   if (options.lists) placeLists(directory);
+  if (options.blocklist) placeBlocklist(directory, ...options.blocklist);
   if (options.own)
     writeFileSync(
       join(directory, 'own-addresses.json'),
@@ -508,6 +510,22 @@ test('services have their name and logo, and the logo comes from here', async (c
 test('a report without services has no pictures', async (context) => {
   const get = await open(context, { reports: [visits('shop.example.org')] });
   assert.doesNotMatch((await get('/')).body, /<img|rounded-lg border bg-muted font-semibold/);
+});
+
+test('known attackers are marked, and what got through is named', async (context) => {
+  const entry = { fields: [['Quelle', '203.0.113.7']] as [string, string][], count: 3 };
+  const one = report();
+  one.sections[0]!.counts[0]!.entries = [{ ...entry, isNew: false }];
+  one.gotThrough = [{ title: 'Zugriffe', ...entry, isNew: false }];
+  const get = await open(context, {
+    blocklist: ['203.0.113.7'],
+    reports: [one],
+    lines: async () => [{ time: created, labels: { src: '203.0.113.7' }, text: 'x' }],
+  });
+  const { body } = await get('/');
+  assert.equal(body.match(/auf Angreiferliste/g)?.length, 1, 'the heading is enough');
+  assert.match(body, /Durchgekommen trotz Angreiferliste: Zugriffe/);
+  assert.equal((await get('/logs')).body.match(/auf Angreiferliste/g)?.length, 1);
 });
 
 test('the own address is marked, as far as it was the own one at the time', async (context) => {

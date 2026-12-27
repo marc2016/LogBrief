@@ -11,6 +11,7 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
+import { blocklistFailure } from './blocklist.ts';
 import { clean } from './clean.ts';
 import { fieldName, queryFields } from './config.ts';
 import { connectionsOf, readConnections } from './connections.ts';
@@ -170,12 +171,15 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     withServices = false,
   ) => {
     const origin = findOrigin(value);
+    const from = origin && originText(origin, language);
     const service = findService(value);
     const below = (text: string) =>
       html`<span class="block text-xs whitespace-normal text-muted-foreground">${text}</span>`;
     const content = html`${value || '–'}${after}${
       service && service.name !== value && below(service.name)
-    }${origin && below(originText(origin, language))}`;
+    }${from && below(from)}${
+      origin?.listed && html`<span class="mt-1 block">${ui.state('warning', t.listed)}</span>`
+    }`;
     return ui.tableCell(
       service || (withServices && mayBeService(value))
         ? html`<span class="flex items-center gap-3"
@@ -244,6 +248,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     list: Notable[],
     findOrigin: FindOrigin,
     from: string,
+    note?: string,
   ): Html[] {
     const titleOf = (one: Notable) => notableTitle(language, heading, one);
     return [...new Set(list.map(titleOf))].map((title) => {
@@ -254,7 +259,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         >${ui.medal(kind)}<span>${title}</span></span
       >`;
       return ui.card(
-        html`${ui.cardHeader(name)}${ui.cardContent(countTable(findOrigin, entries, from))}`,
+        html`${ui.cardHeader(name, note)}${ui.cardContent(countTable(findOrigin, entries, from))}`,
         kind === 'attention' ? 'border-amber-500/50' : '',
       );
     });
@@ -400,6 +405,8 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const { rating } = report;
     // Looked up when the page is shown, so that older reports have it as well.
     const findOrigin = originsSince(config, report.window.start);
+    // Where the heading already says that all are listed.
+    const withoutMark: FindOrigin = (address) => ({ ...findOrigin(address), listed: false });
     const earlier = earlierTotals(directory, report);
     const configured = new Set(config.queries.map(({ name }) => name));
     return html`${ui.card(html`
@@ -466,6 +473,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         )}`,
       )
     }
+    ${notable(t.gotThrough, 'warning', report.gotThrough ?? [], withoutMark, path, t.gotThroughNote)}
     ${notable(t.firstRun, 'info', report.baseline, findOrigin, path)}
     ${
       report.sections.length > 0 &&
@@ -668,6 +676,14 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
           t.noOrigins,
           html`<p class="wrap-anywhere">${t.originsFailed(failure)}</p>`,
         );
+      const unmarked = config.blocklist.enabled && blocklistFailure(directory);
+      const noBlocklist =
+        unmarked &&
+        ui.alert(
+          'attention',
+          t.noBlocklist,
+          html`<p class="wrap-anywhere">${t.blocklistFailed(unmarked)}</p>`,
+        );
       // Sent since that report, which may say that all is fine.
       const alerts = config.watch.alerts
         ? loadAlerts(directory).alerts.filter((one) => one.time > (report?.created ?? 0))
@@ -682,7 +698,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       return page(
         w.current,
         path,
-        html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${newSince}${
+        html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${noBlocklist || ''}${newSince}${
           report
             ? reportView(report, path, next, starter(busy))
             : ui.card(
