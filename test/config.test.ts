@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import {
-  ConfigError,
-  groupNames,
-  isNetwork,
-  loadConfig,
-  parseConfig,
-  readSecrets,
-} from '../src/config.ts';
+import { ConfigError, groupNames, isNetwork, parseConfig, readSecrets } from '../src/config.ts';
+import { Settings } from '../src/settings.ts';
 
 const minimal = `
 source:
@@ -146,7 +140,7 @@ test('Pushover needs a token and a user key', () => {
 });
 
 test('a missing file is a configuration problem', () => {
-  assert.match(problems(() => loadConfig('/nope.yaml', {}))[0]!, /Cannot read \/nope\.yaml/);
+  assert.match(problems(() => new Settings('/nope.yaml', {}))[0]!, /Cannot read \/nope\.yaml/);
 });
 
 test('networks and group names', () => {

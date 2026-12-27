@@ -1,8 +1,7 @@
-// Reads config.yaml and the secrets from the environment, and names every mistake with
+// Checks config.yaml and the secrets from the environment, and names every mistake with
 // its place, so that a typo shows at the start and not in the middle of the night.
-import { readFileSync } from 'node:fs';
 import { BlockList, isIP } from 'node:net';
-import { LineCounter, parseDocument } from 'yaml';
+import { type Document, LineCounter, parseDocument } from 'yaml';
 import { z } from 'zod';
 
 export class ConfigError extends Error {
@@ -281,29 +280,113 @@ function describe(issue: z.core.$ZodIssue): string {
   return issue.message;
 }
 
-/** Checks the text of a config.yaml. Throws a ConfigError that lists every problem. */
-export function parseConfig(source: string): Config {
+/** Settings by their path such as schedule.time; null takes one out. */
+export type Values = Record<string, unknown>;
+type Data = Record<string, unknown>;
+
+/** Settings that the web interface keeps as a YAML text of their own. */
+export const yamlPaths: readonly string[] = ['queries', 'field_names', 'known'];
+/** Ways of delivery that the web interface can switch on and off. */
+export const switchable: readonly string[] = ['pushover', 'ntfy', 'email', 'webhook'];
+
+const isData = (value: unknown): value is Data =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function valueAt(data: unknown, path: string): unknown {
+  return path
+    .split('.')
+    .reduce<unknown>((part, key) => (isData(part) ? part[key] : undefined), data);
+}
+
+function setAt(data: Data, path: string, value: unknown): void {
+  const keys = path.split('.');
+  const last = keys.pop()!;
+  let place = data;
+  for (const key of keys) {
+    const next = place[key];
+    place = isData(next) ? next : ((place[key] = {}) as Data);
+  }
+  if (value === null) delete place[last];
+  else place[last] = value;
+}
+
+interface Parsed {
+  document: Document;
+  lines: LineCounter;
+}
+
+function parseYaml(source: string, name = ''): Parsed {
   const lines = new LineCounter();
   const document = parseDocument(source, { lineCounter: lines });
-  if (document.errors.length > 0) {
-    throw new ConfigError(document.errors.map((error) => error.message.split('\n')[0]!));
+  if (document.errors.length > 0)
+    throw new ConfigError(document.errors.map((error) => name + error.message.split('\n')[0]!));
+  return { document, lines };
+}
+
+export interface ReadConfig {
+  config: Config;
+  document: Document;
+  /** As written, before the defaults, and also with ways of delivery that are switched off. */
+  data: Data;
+}
+
+/** Checks the text of a config.yaml. Throws a ConfigError that lists every problem. */
+export const parseConfig = (source: string): Config => readConfig(source).config;
+
+/** The same with values of the web interface, which go before those of the text. */
+export function readConfig(source: string, values: Values = {}): ReadConfig {
+  const file = parseYaml(source);
+  const own = new Map<string, Parsed>();
+  const read = (): unknown => {
+    const data: unknown = file.document.toJS() ?? {};
+    if (!isData(data)) return data;
+    for (const [path, value] of Object.entries(values)) {
+      if (switchable.some((name) => path === `delivery.${name}`)) continue;
+      const parsed = own.get(path);
+      setAt(data, path, parsed ? parsed.document.toJS() : value);
+    }
+    return data;
+  };
+  for (const path of yamlPaths) {
+    const text = values[path];
+    if (typeof text === 'string') own.set(path, parseYaml(text, `${path} (web interface): `));
   }
-  const result = schema.safeParse(document.toJS() ?? {});
-  if (result.success) return result.data;
+  const input = read();
+  for (const name of switchable) {
+    const path = `delivery.${name}`;
+    const on = values[path] ?? valueAt(file.document.toJS(), path) !== undefined;
+    if (!on) {
+      if (valueAt(input, path) !== undefined) setAt(input as Data, path, null);
+    } else if (valueAt(input, path) === undefined) setAt(input as Data, path, {});
+  }
+
+  const result = schema.safeParse(input);
+  if (result.success) {
+    const data = read();
+    return { config: result.data, document: file.document, data: isData(data) ? data : {} };
+  }
+  /** Where a setting is: the line of it, or of the closest one around it that exists. */
+  const origin = (path: (string | number)[]): string => {
+    const names = path.map((_, i) => path.slice(0, i + 1).join('.'));
+    const web = names.some((name) => values[name] !== undefined);
+    const parsed = own.get(String(path[0])) ?? (web ? undefined : file);
+    const inside = parsed === file ? path : path.slice(1);
+    for (let depth = inside.length; parsed && depth > 0; depth--) {
+      const node = parsed.document.getIn(inside.slice(0, depth), true) as
+        { range?: [number, number, number] | null } | undefined;
+      if (!node?.range) continue;
+      const { line } = parsed.lines.linePos(node.range[0]);
+      return ` (${web ? 'web interface, ' : ''}line ${line})`;
+    }
+    return web ? ' (web interface)' : '';
+  };
   throw new ConfigError(
     result.error.issues.map((issue) => {
       const path = issue.path.filter((part) => typeof part !== 'symbol');
       const place = path
         .map((part, i) => (typeof part === 'number' ? `[${part}]` : i > 0 ? `.${part}` : part))
         .join('');
-      // The line of the setting, or of the closest one around it that exists.
-      let line = '';
-      for (let depth = path.length; depth > 0 && line === ''; depth--) {
-        const node = document.getIn(path.slice(0, depth), true) as
-          { range?: [number, number, number] | null } | undefined;
-        if (node?.range) line = ` (line ${lines.linePos(node.range[0]).line})`;
-      }
-      return `${place || 'config'}${line}: ${describe(issue)}`;
+      return `${place || 'config'}${origin(path)}: ${describe(issue)}`;
     }),
   );
 }
@@ -322,12 +405,41 @@ export interface Secrets {
   web?: { password: string } | undefined;
 }
 
+/** Every environment variable that LogBrief takes a secret from. */
+export const secretNames = [
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'PUSHOVER_TOKEN',
+  'PUSHOVER_USER',
+  'NTFY_TOPIC',
+  'NTFY_TOKEN',
+  'SMTP_USERNAME',
+  'SMTP_PASSWORD',
+  'WEBHOOK_URL',
+  'WEBHOOK_TOKEN',
+  'LOKI_TOKEN',
+  'LOKI_USERNAME',
+  'LOKI_PASSWORD',
+  'WEB_PASSWORD',
+] as const;
+export type SecretName = (typeof secretNames)[number];
+
 /** Takes the secrets that the configuration needs from the environment. */
 export function readSecrets(config: Config, env: NodeJS.ProcessEnv): Secrets {
+  const { secrets, problems } = findSecrets(config, env);
+  if (problems.length > 0) throw new ConfigError(problems);
+  return secrets;
+}
+
+/** The same, but names what is wrong next to the secrets that are there. */
+export function findSecrets(
+  config: Config,
+  env: NodeJS.ProcessEnv,
+): { secrets: Secrets; problems: string[] } {
   const problems: string[] = [];
   // An empty value, as left over from .env.example, counts as not set.
-  const get = (name: string) => env[name]?.trim() || undefined;
-  const pair = (first: string, second: string) => {
+  const get = (name: SecretName) => env[name]?.trim() || undefined;
+  const pair = (first: SecretName, second: SecretName) => {
     if ((get(first) === undefined) !== (get(second) === undefined))
       problems.push(`${first} and ${second} must be set together`);
   };
@@ -357,7 +469,7 @@ export function readSecrets(config: Config, env: NodeJS.ProcessEnv): Secrets {
 
   let pushover: Secrets['pushover'];
   if (config.delivery.pushover) {
-    const key = (name: string) => {
+    const key = (name: SecretName) => {
       const value = get(name);
       if (!value) problems.push(`${name} is missing, delivery.pushover needs it`);
       else if (!/^[A-Za-z0-9]{30}$/.test(value))
@@ -394,22 +506,6 @@ export function readSecrets(config: Config, env: NodeJS.ProcessEnv): Secrets {
 
   const password = config.web ? get('WEB_PASSWORD') : undefined;
 
-  if (problems.length > 0) throw new ConfigError(problems);
   const web = password ? { password } : undefined;
-  return { claude, loki, pushover, ntfy, smtp, webhook, web };
-}
-
-/** Reads and checks the file, then the secrets that it needs. */
-export function loadConfig(
-  path: string,
-  env: NodeJS.ProcessEnv,
-): { config: Config; secrets: Secrets } {
-  let source: string;
-  try {
-    source = readFileSync(path, 'utf8');
-  } catch (error) {
-    throw new ConfigError([`Cannot read ${path}: ${(error as Error).message}`]);
-  }
-  const config = parseConfig(source);
-  return { config, secrets: readSecrets(config, env) };
+  return { secrets: { claude, loki, pushover, ntfy, smtp, webhook, web }, problems };
 }

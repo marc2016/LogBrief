@@ -84,6 +84,8 @@ export interface ServeOptions {
   check?: (now: number) => Promise<void>;
   /** Where others ask for runs outside the schedule. */
   runs?: Runs;
+  /** False when it goes on with new settings: a new time of day is no missed run. */
+  makeUp?: boolean;
   log: (message: string) => void;
   signal: AbortSignal;
   /** Replaced in the tests. */
@@ -94,22 +96,29 @@ export interface ServeOptions {
 const retryAfter = 15 * 60;
 const retries = 3;
 
+const pause = (milliseconds: number, signal: AbortSignal): Promise<void> =>
+  sleep(milliseconds, undefined, { signal }).catch(() => {});
+
+/** Stays healthy without making reports, until the signal comes. */
+export async function idle(signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
+    writeFileSync(aliveFile, '');
+    await pause(30_000, signal);
+  }
+}
+
 export async function serve(options: ServeOptions): Promise<void> {
   const { config, run, check, log, signal } = options;
   const runs = options.runs ?? new Runs();
   const clock = options.clock ?? (() => Math.floor(Date.now() / 1_000));
-  const wait =
-    options.wait ??
-    (async (milliseconds, abort) => {
-      await sleep(milliseconds, undefined, { signal: abort }).catch(() => {});
-    });
+  const wait = options.wait ?? pause;
   const { time, timezone } = config.schedule;
   const show = (seconds: number) =>
     new Date(seconds * 1_000).toLocaleString('sv-SE', { timeZone: timezone });
 
   let failed = 0;
   let due = nextRun(clock(), time, timezone);
-  if (missedRun(config, clock())) {
+  if (options.makeUp !== false && missedRun(config, clock())) {
     log('The last run was missed, it is made up for now');
     due = clock();
   } else log(`Next run: ${show(due)} (${timezone})`);
@@ -130,8 +139,8 @@ export async function serve(options: ServeOptions): Promise<void> {
     const left = due - clock();
     if (left > 0 && !runs.requested) {
       // Short steps, because timers stand still while a machine sleeps.
-      const pause = Math.min(left, Math.max(nextCheck - clock(), 0), 30);
-      await wait(pause * 1_000, AbortSignal.any([signal, runs.signal]));
+      const step = Math.min(left, Math.max(nextCheck - clock(), 0), 30);
+      await wait(step * 1_000, AbortSignal.any([signal, runs.signal]));
       continue;
     }
     const onlyAsked = left > 0;

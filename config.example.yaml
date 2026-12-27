@@ -1,5 +1,6 @@
 # LogBrief configuration. Copy it to config.yaml and adapt it. `logbrief check` tells
-# what is wrong and where. Secrets do not belong here but in .env.
+# what is wrong and where. Secrets do not belong here but in .env. What is set in the web
+# interface goes before this file.
 
 source:
   url: http://loki:3100
@@ -94,7 +95,7 @@ delivery:
   #   directory: /reports
 
 # A small web interface with the reports and the logs. Without this section: none.
-# If WEB_PASSWORD is set in .env, it asks for it.
+# If WEB_PASSWORD is set in .env, it asks for it, and has pages to change the settings.
 web:
   port: 8080
 

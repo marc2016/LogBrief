@@ -23,6 +23,9 @@ const shapes = {
   'arrow-right': '<path d="M5 12h14" /> <path d="m12 5 7 7-7 7" />',
   'chevron-down': '<path d="m6 9 6 6 6-6" />',
   'chevron-right': '<path d="m9 18 6-6-6-6" />',
+  'arrow-left': '<path d="m12 19-7-7 7-7" /> <path d="M19 12H5" />',
+  settings:
+    '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /> <circle cx="12" cy="12" r="3" />',
   search: '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />',
 };
 
@@ -142,6 +145,14 @@ export const button = (content: Html | string) =>
     ${content}
   </button>`;
 
+/** For what is not the main thing to do on a page. */
+export const quietButton = (content: Html | string) =>
+  html`<button
+    class="h-10 cursor-pointer border bg-background px-4 shadow-xs hover:bg-accent hover:text-accent-foreground sm:h-9 dark:border-input dark:bg-input/30 dark:hover:bg-input/50 ${buttonLook}"
+  >
+    ${content}
+  </button>`;
+
 export const linkButton = (href: string, content: Html | string) =>
   html`<a
     href="${href}"
@@ -149,7 +160,7 @@ export const linkButton = (href: string, content: Html | string) =>
     >${content}</a
   >`;
 
-export const navLink = (href: string, name: string, current: boolean) =>
+export const navLink = (href: string, name: Html | string, current: boolean) =>
   html`<a
     href="${href}"
     class="h-9 px-3 text-muted-foreground hover:text-foreground aria-[current]:bg-accent aria-[current]:text-accent-foreground ${buttonLook}"
@@ -165,6 +176,31 @@ export const label = (name: string, content: Html, classes = '') =>
   html`<label class="grid gap-2 text-sm leading-none font-medium ${classes}"
     >${name}${content}</label
   >`;
+
+/** A text of several lines, as wide as its place. */
+export const textArea = (name: string, text: string, rows: number, classes: string, more: Html) =>
+  html`<textarea
+    name="${name}"
+    rows="${rows}"
+    spellcheck="false"
+    autocapitalize="off"
+    autocorrect="off"
+    class="w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-2 text-base text-foreground shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-critical sm:text-sm dark:bg-input/30 ${classes}"
+    ${more}
+  >
+${text}</textarea>`;
+
+/** A checkbox that looks like a switch. */
+export const toggle = (name: string, on: boolean, more: Html | false = false) =>
+  html`<input
+    type="checkbox"
+    role="switch"
+    name="${name}"
+    value="true"
+    class="relative h-6 w-10 shrink-0 cursor-pointer appearance-none rounded-full bg-input transition-colors outline-none before:absolute before:top-0.5 before:left-0.5 before:size-5 before:rounded-full before:bg-background before:shadow-sm before:transition-transform checked:bg-primary checked:before:translate-x-4 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    ${on && html` checked`}
+    ${more}
+  />`;
 
 export const select = (name: string, options: Html[]) =>
   html`<span class="relative">

@@ -3,14 +3,15 @@ import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { createAlertWatch } from './alerts.ts';
 import { claudeCode } from './claude-code.ts';
-import { ConfigError, loadConfig } from './config.ts';
+import { type Config, ConfigError } from './config.ts';
 import { channelsOf } from './delivery.ts';
 import { createLoki } from './loki.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
-import { isAlive, Runs, serve } from './serve.ts';
+import { idle, isAlive, Runs, serve } from './serve.ts';
+import { Settings } from './settings.ts';
 import { createLogWatch } from './watch.ts';
-import { startWeb } from './web.ts';
+import { createHandler, startWeb } from './web.ts';
 
 const usage = `Usage: logbrief <command> [options]
 
@@ -40,6 +41,79 @@ async function run(options: RunOptions): Promise<RunResult> {
   }
 }
 
+function deliveryOf({ delivery, web }: Config): string {
+  const channels = channelsOf(delivery);
+  return channels.length > 0
+    ? `Reports are sent by ${channels.join(', ')}`
+    : `Reports are not sent, only kept${web ? ' and shown in the web interface' : ''}`;
+}
+
+const optionsOf = ({ config, secrets }: Settings) => ({
+  config,
+  secrets,
+  loki: createLoki(config.source, secrets.loki),
+  log,
+});
+
+/** Shows the web interface and makes the reports, always with the newest settings. */
+async function stayRunning(settings: Settings): Promise<void> {
+  const stop = new AbortController();
+  for (const signal of ['SIGTERM', 'SIGINT'] as const)
+    process.once(signal, () => {
+      log('Stopping');
+      stop.abort();
+      process.exit(0); // Also in the middle of a run; the next one makes up for it.
+    });
+  const runs = new Runs();
+  let changed = new AbortController();
+  // Without repetition: somebody is waiting for the page, or the next check comes soon.
+  const impatient = () => createLoki(settings.config.source, settings.secrets.loki, []);
+
+  const { web } = settings.config;
+  if (web) {
+    const handler = () => createHandler({ settings, loki: impatient(), runs });
+    let current = handler();
+    settings.onChange = () => {
+      log('New settings from the web interface');
+      current = handler();
+      changed.abort();
+    };
+    await startWeb((request, response) => current(request, response), web.port);
+    log(`Web interface on port ${web.port}${settings.secrets.web ? '' : ', without a password'}`);
+  }
+
+  for (let makeUp = true; !stop.signal.aborted; makeUp = false) {
+    changed = new AbortController();
+    const signal = AbortSignal.any([stop.signal, changed.signal]);
+    if (settings.problems.length > 0) {
+      log(`No reports until this is set in the web interface: ${settings.problems.join('; ')}`);
+      await idle(signal);
+      continue;
+    }
+    const options = optionsOf(settings);
+    const { config, secrets } = options;
+    log(deliveryOf(config));
+    // Ahead of the first report. If it fails, the next run tries again and reports it.
+    if (config.claude.enabled && secrets.claude)
+      claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
+    const watched = { ...options, loki: impatient() };
+    const watchLogs = createLogWatch(watched);
+    const watchAlerts = createAlertWatch(watched);
+    await serve({
+      config,
+      runs,
+      log,
+      signal,
+      makeUp,
+      run: (at) => run({ ...options, now: at }),
+      check: async (at) => {
+        // Without logs there is nothing new to find, and the message about that is enough.
+        if (await watchLogs(at)) await watchAlerts(at);
+      },
+    });
+  }
+}
+
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -66,58 +140,28 @@ async function main(): Promise<number> {
   if (command === 'health') return isAlive() ? 0 : 1;
 
   const path = values.config ?? process.env.LOGBRIEF_CONFIG ?? 'config.yaml';
-  const { config, secrets } = loadConfig(path, process.env);
-  const options = { config, secrets, loki: createLoki(config.source, secrets.loki), log };
-  const channels = channelsOf(config.delivery);
-  const delivery =
-    channels.length > 0
-      ? `Reports are sent by ${channels.join(', ')}`
-      : `Reports are not sent, only kept${config.web ? ' and shown in the web interface' : ''}`;
+  const settings = new Settings(path, process.env);
+  // With the web interface, missing secrets can still be entered there.
+  const canWait = command === 'serve' && settings.config.web && settings.secrets.web;
+  if (settings.problems.length > 0 && !canWait) throw new ConfigError([...settings.problems]);
+  const { changed } = settings;
+  const origin = changed.length > 0 && `Set in the web interface: ${changed.join(', ')}`;
   if (command === 'check') {
+    const { config } = settings;
     console.log(`${path} is fine: ${config.queries.map((query) => query.name).join(', ')}`);
-    console.log(delivery);
+    if (origin) console.log(origin);
+    console.log(deliveryOf(config));
     return 0;
   }
   if (command === 'run') {
     const dryRun = values['dry-run'];
-    const { report, arrived } = await run({ ...options, now: now(), dryRun });
+    const { report, arrived } = await run({ ...optionsOf(settings), now: now(), dryRun });
     if (dryRun) console.log(`${reportTitle(report)}\n\n${renderText(report)}`);
     return report.status === 'failed' || !(arrived || dryRun) ? 1 : 0;
   }
-  const stop = new AbortController();
-  for (const signal of ['SIGTERM', 'SIGINT'] as const)
-    process.once(signal, () => {
-      log('Stopping');
-      stop.abort();
-      process.exit(0); // Also in the middle of a run; the next one makes up for it.
-    });
   log(`LogBrief ${packageJson.version}`);
-  const runs = new Runs();
-  log(delivery);
-  if (config.web) {
-    // Without repetition: somebody is waiting for the page.
-    const loki = createLoki(config.source, secrets.loki, []);
-    await startWeb({ config, password: secrets.web?.password, loki, runs }, config.web.port);
-    log(`Web interface on port ${config.web.port}${secrets.web ? '' : ', without a password'}`);
-  }
-  // Ahead of the first report. If it fails, the next run tries again and reports it.
-  if (config.claude.enabled && secrets.claude)
-    claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
-  // Without repetition: the next check comes soon.
-  const watched = { ...options, loki: createLoki(config.source, secrets.loki, []) };
-  const watchLogs = createLogWatch(watched);
-  const watchAlerts = createAlertWatch(watched);
-  await serve({
-    config,
-    runs,
-    log,
-    signal: stop.signal,
-    run: (at) => run({ ...options, now: at }),
-    check: async (at) => {
-      // Without logs there is nothing new to find, and the message about that is enough.
-      if (await watchLogs(at)) await watchAlerts(at);
-    },
-  });
+  if (origin) log(origin);
+  await stayRunning(settings);
   return 0;
 }
 

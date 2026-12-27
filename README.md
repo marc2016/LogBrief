@@ -126,7 +126,8 @@ within minutes (`watch.alerts: false` turns that off). It works from the second 
 first daily report to compare with. That is decided by comparing
 the numbers, not by Claude.
 
-Secrets are only in `.env`; [`.env.example`](.env.example) lists them.
+Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both
+can also be set in the web interface.
 
 ## Web interface
 
@@ -136,12 +137,32 @@ look of [shadcn/ui](https://ui.shadcn.com), follows the light or dark theme of y
 works on a phone.
 
 The button on the start page makes a report at once and sends it like the daily one, which still
-comes at its time. Each one uses some of your Claude subscription or API credit. Nothing else can
-be changed there. Without a password, everybody who can open the page can also press the button.
+comes at its time. Each one uses some of your Claude subscription or API credit. Without a
+password, everybody who can open the page can also press the button.
 
 At first it can be reached only from the machine itself. For the home network, set in `.env`
 `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
 the internet.
+
+### Settings
+
+With a password, the gear leads to the settings: delivery, Claude, time, monitoring, known
+devices, privacy, queries and Loki, together with their credentials. A change is checked like the
+files and applies at once.
+
+- What you set there is kept in `/data/settings.json` and **goes before `config.yaml` and
+  `.env`**. Only what differs from the files is kept, and each page can be put back to them.
+  `logbrief check` names what the web interface sets.
+- One button takes over the credentials from `.env`, including `WEB_PASSWORD`. LogBrief then no
+  longer needs them there. The `compose.yaml` of this repository still reads `WEB_BIND` from that
+  file, so leave the file there, or take `env_file` out of an own Compose file.
+- With `WEB_PASSWORD` alone in `.env`, LogBrief starts and waits until the rest is entered.
+- `config.yaml` is still needed as the base. The port, the data directory and delivery to files
+  can only be set there.
+- Credentials are never shown. Without HTTPS they cross your network unencrypted when you save.
+- If you forget the password, look it up:
+  `docker compose exec logbrief grep WEB_PASSWORD /data/settings.json`. Whoever gets the data
+  volume or a backup of it has the credentials, as with `.env`.
 
 ## Security
 

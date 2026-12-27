@@ -1,0 +1,5 @@
+- [x] 1.1 Settings and secrets over those of the files, with tests
+- [x] 1.2 Apply new settings to the running service, with tests
+- [x] 1.3 Pages for all topics in both languages, with tests
+- [x] 1.4 Take over the credentials from the environment, start without them
+- [x] 1.5 README and example files

@@ -1,0 +1,396 @@
+// The pages that change the settings: a list of topics, and a form for each of them.
+import { ConfigError, type SecretName, secretNames } from './config.ts';
+import { channelsOf } from './delivery.ts';
+import { type Html, html } from './html.ts';
+import {
+  type Field,
+  type Group,
+  groupsOf,
+  removal,
+  type SectionName,
+  sectionNames,
+  sentText,
+  type Settings,
+} from './settings.ts';
+import { texts } from './texts.ts';
+import * as ui from './ui.ts';
+
+interface Page {
+  title: string;
+  content: Html;
+}
+
+/** What was wrong, and what the form had that was refused. */
+interface Refused {
+  form?: URLSearchParams;
+  problems: string[];
+}
+
+export interface SettingsPages {
+  /** The page at an address, if it is one of the settings. */
+  show(path: string, saved: boolean): Page | undefined;
+  /** Whether forms can be sent to an address. */
+  takes(path: string): boolean;
+  /** Does what a form asks for, and says where to go on or shows the form again. */
+  take(path: string, form: URLSearchParams): Page | { location: string };
+  /** A note while missing secrets keep reports from being made. */
+  waiting(): Html | string;
+}
+
+const adoptPath = '/settings/adopt';
+const mono = 'font-mono leading-5';
+
+export function createSettingsPages(settings: Settings, token: string): SettingsPages {
+  const { config } = settings;
+  const { language } = config.claude;
+  const t = texts[language].settings;
+
+  const sectionAt = (path: string): SectionName | undefined =>
+    sectionNames.find((name) => path === `/settings/${name}`);
+  const resetAt = (path: string): SectionName | undefined =>
+    sectionNames.find((name) => path === `/settings/${name}/reset`);
+
+  const hidden = html`<input type="hidden" name="token" value="${token}" />`;
+  const heading = (title: string, description: string) =>
+    html`<div class="grid gap-1">
+      <h1 class="text-2xl font-semibold tracking-tight">${title}</h1>
+      <p class="text-sm text-muted-foreground">${description}</p>
+    </div>`;
+
+  const note = (text: string, bad = false) =>
+    html`<span
+      class="text-sm leading-snug font-normal ${bad ? 'text-critical' : 'text-muted-foreground'}"
+      >${text}</span
+    >`;
+
+  /** The problems of a setting, without its name, which the page says already. */
+  function problemsOf(name: string, refused: Refused | undefined): string[] {
+    return (refused?.problems ?? []).flatMap((problem) => {
+      const rest = problem.startsWith(name) ? problem.slice(name.length) : '';
+      return /^[ .:[]/.test(rest) ? [rest.replace(/^[ :]+/, '')] : [];
+    });
+  }
+
+  function control(field: Field, text: string, bad: boolean): Html {
+    const { path, kind } = field;
+    const invalid = html`${bad && html` aria-invalid="true"`}`;
+    const input = (type: string, more: Html | false = false) =>
+      html`<input
+        type="${type}"
+        name="${path}"
+        value="${text}"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        class="${ui.field} aria-invalid:border-critical"
+        ${more}
+        ${invalid}
+      />`;
+    const choice = (options: readonly string[], chosen: string) =>
+      ui.select(
+        path,
+        options.map(
+          (option) =>
+            html`<option value="${option}" ${option === chosen && html` selected`}>
+              ${t.options[option] ?? option}
+            </option>`,
+        ),
+      );
+    switch (kind) {
+      case 'number': {
+        const [least, most] = field.range ?? [0, 1];
+        return input('number', html` inputmode="numeric" min="${least}" max="${most}"`);
+      }
+      case 'time':
+        return input('time', html` required`);
+      case 'duration':
+        return input('text', field.pattern !== undefined && html` pattern="${field.pattern}"`);
+      case 'timezone':
+        return html`${input('text', html` list="timezones"`)}
+          <datalist id="timezones">
+            ${Intl.supportedValuesOf('timeZone').map((zone) => html`<option value="${zone}"></option>`)}
+          </datalist>`;
+      case 'select':
+        return choice(field.options ?? [], text);
+      case 'networks': {
+        const options = field.options ?? [];
+        const listed = !options.includes(text) || text === 'list';
+        return html`${choice(options, listed ? 'list' : text)}
+          <span class="hidden gap-2 group-has-[option[value=list]:checked]/field:grid"
+            >${note(t.listed)}
+            ${ui.textArea(
+              `${path}.list`,
+              listed && text !== 'list' ? text : '',
+              4,
+              mono,
+              html` aria-label="${t.listed}"${invalid}`,
+            )}</span
+          >`;
+      }
+      case 'area':
+        return ui.textArea(path, text, 4, path === 'claude.hints' ? '' : mono, invalid);
+      case 'list':
+        return ui.textArea(path, text, 3, mono, invalid);
+      case 'yaml': {
+        const rows = Math.min(Math.max(text.split('\n').length + 2, 8), 30);
+        return ui.textArea(path, text, rows, `${mono} overflow-x-auto whitespace-pre`, invalid);
+      }
+      default:
+        return input('text');
+    }
+  }
+
+  function fieldView(field: Field, refused: Refused | undefined): Html {
+    const text = (refused?.form && sentText(field, refused.form)) ?? settings.text(field);
+    const problems = problemsOf(field.path, refused);
+    const [label = field.path, hint] = t.fields[field.path] ?? [];
+    if (field.kind === 'switch')
+      return html`<label class="flex items-center justify-between gap-4 text-sm font-medium"
+        >${label}${ui.toggle(field.path, text === 'true')}</label
+      >`;
+    // What is wrong in a YAML text cannot be guessed, unlike in a field with a hint.
+    const wrong = field.kind === 'yaml' ? problems : problems.length > 0 ? [t.wrong] : [];
+    return html`<label class="group/field grid gap-2 text-sm leading-none font-medium"
+      >${label}${control(field, text, problems.length > 0)}${wrong.map((one) => note(one, true))}${
+        hint && note(hint)
+      }</label
+    >`;
+  }
+
+  function secretView(name: SecretName, refused: Refused | undefined): Html {
+    const [label = name, hint] = t.fields[name] ?? [];
+    const isSet = settings.hasSecret(name);
+    const problems = (refused?.problems ?? []).filter((one) => one.split(/\W+/).includes(name));
+    const wrong = problems.some((one) => one.startsWith(`${name} is missing`))
+      ? t.missing
+      : t.wrong;
+    return html`<div class="grid gap-2">
+      <label class="grid gap-2 text-sm leading-none font-medium"
+        >${label}<input
+          type="password"
+          name="${name}"
+          autocomplete="new-password"
+          placeholder="${isSet && '••••••••'}"
+          class="${ui.field} aria-invalid:border-critical"
+          ${problems.length > 0 && html` aria-invalid="true"`}
+      /></label>
+      ${problems.length > 0 && note(wrong, true)} ${hint && note(hint)}
+      <div class="flex min-h-6 items-center justify-between gap-4">
+        ${note(isSet ? t.set : t.notSet)}
+        ${
+          isSet &&
+          name !== 'WEB_PASSWORD' &&
+          html`<label class="flex shrink-0 items-center gap-2 text-sm"
+            ><input type="checkbox" name="${removal(name)}" class="size-4 accent-primary" />${
+              t.remove
+            }</label
+          >`
+        }
+      </div>
+    </div>`;
+  }
+
+  function groupView(group: Group, refused: Refused | undefined): Html {
+    const fields = group.fields.filter(({ kind }) => kind !== 'channel');
+    const content = html`${fields.map((field) => fieldView(field, refused))}
+    ${group.secrets.map((name) => secretView(name, refused))}`;
+    const { channel } = group;
+    if (!channel) return ui.card(ui.cardContent(content, 'grid gap-6'));
+    const path = `delivery.${channel}`;
+    const on = refused?.form?.has(path) ?? settings.text({ path, kind: 'channel' }) === 'true';
+    return ui.card(
+      html`<label class="flex items-center justify-between gap-4 px-4 font-semibold sm:px-6"
+          >${t.channels[channel]}${ui.toggle(path, on, html` data-channel`)}</label
+        >
+        <div
+          class="hidden gap-6 border-t px-4 pt-5 group-has-[[data-channel]:checked]/channel:grid sm:px-6"
+        >
+          ${content}
+        </div>`,
+      'group/channel',
+    );
+  }
+
+  function sectionPage(section: SectionName, saved: boolean, refused?: Refused): Page {
+    const [title, description] = t.sections[section];
+    const groups = groupsOf(section);
+    const names = groups.flatMap(({ fields, secrets }) => [
+      ...fields.map(({ path }) => path),
+      ...secrets,
+    ]);
+    const elsewhere = refused?.problems.filter(
+      (problem) =>
+        !names.some((name) => problemsOf(name, refused).length > 0 && problem.startsWith(name)) &&
+        !names.some((name) => problem.split(/\W+/).includes(name)),
+    );
+    const typedSecret = groups.some(({ secrets }) =>
+      secrets.some((name) => refused?.form?.get(name)),
+    );
+    const content = html`<a
+        href="/settings"
+        class="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >${ui.icon('arrow-left')}${t.back}</a
+      >
+      ${heading(title, description)} ${saved && ui.alert('ok', t.saved, html``)}
+      ${
+        refused &&
+        ui.alert(
+          'failed',
+          t.notSaved,
+          html`<p>${t.lookAgain} ${typedSecret && t.typeAgain}</p>
+            ${elsewhere?.map((problem) => html`<p class="wrap-anywhere">${problem}</p>`)}`,
+        )
+      }
+      <form method="post" action="/settings/${section}" class="grid gap-4 sm:gap-6">
+        ${hidden}${groups.map((group) => groupView(group, refused))}
+        <div>${ui.button(t.save)}</div>
+      </form>
+      ${
+        settings.isChanged(section) &&
+        section !== 'access' &&
+        html`<form
+          method="post"
+          action="/settings/${section}/reset"
+          class="flex flex-wrap items-center justify-between gap-3 border-t pt-4 sm:pt-6"
+        >
+          ${hidden}<span class="text-sm text-muted-foreground">${t.resetNote}</span>
+          ${ui.quietButton(t.reset)}
+        </form>`
+      }`;
+    return { title, content };
+  }
+
+  /** What is set for a topic, in a few words. */
+  function summary(section: SectionName): string {
+    const { claude, delivery, known, privacy, queries, schedule, source, watch } = config;
+    switch (section) {
+      case 'delivery':
+        return (
+          channelsOf(delivery)
+            .map((one) => t.channels[one] ?? one)
+            .join(', ') || t.nowhere
+        );
+      case 'claude':
+        return claude.enabled ? `${claude.model}, ${t.options[claude.language]}` : t.off;
+      case 'schedule':
+        return `${schedule.time}, ${schedule.timezone}`;
+      case 'watch':
+        return watch.alerts || watch.silence !== undefined ? t.on : t.off;
+      case 'known':
+        return t.entries(known.length);
+      case 'privacy':
+        return typeof privacy.replace === 'string'
+          ? t.options[privacy.replace]!
+          : privacy.replace.join(', ');
+      case 'queries':
+        return queries.map(({ name, title }) => title ?? name).join(', ');
+      case 'source':
+        return source.url;
+      case 'access':
+        return '••••••••';
+    }
+  }
+
+  function overview(saved: boolean, problems: string[] = []): Page {
+    const left = settings.fromEnvironment;
+    const content = html`<h1 class="text-2xl font-semibold tracking-tight">${t.title}</h1>
+      ${saved && ui.alert('ok', t.saved, html``)}
+      ${
+        problems.length > 0 &&
+        ui.alert(
+          'failed',
+          t.notSaved,
+          html`${problems.map((one) => html`<p class="wrap-anywhere">${one}</p>`)}`,
+        )
+      }
+      ${waiting(false)}
+      <ul class="divide-y overflow-hidden rounded-xl border bg-card shadow-sm">
+        ${sectionNames.map(
+          (section) =>
+            html`<li>
+              <a
+                href="/settings/${section}"
+                class="flex items-center gap-3 px-4 py-3 transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent sm:gap-4 sm:px-6"
+              >
+                <span class="grid min-w-0 flex-1 gap-0.5">
+                  <span class="font-medium">${t.sections[section][0]}</span>
+                  <span class="truncate text-sm text-muted-foreground">${summary(section)}</span>
+                </span>
+                ${settings.isChanged(section) && ui.badge(t.changed)}
+                <span class="text-muted-foreground">${ui.icon('chevron-right')}</span>
+              </a>
+            </li>`,
+        )}
+      </ul>
+      ${ui.card(
+        left.length > 0
+          ? html`${ui.cardHeader(t.adopt, t.adoptNote)}
+            ${ui.cardContent(
+              html`<ul class="flex flex-wrap gap-2">
+                  ${left.map((name) => html`<li>${ui.badge(name)}</li>`)}
+                </ul>
+                <form method="post" action="${adoptPath}">
+                  ${hidden}${ui.quietButton(t.adoptButton)}
+                </form>`,
+              'grid gap-4',
+            )}`
+          : ui.cardContent(html`<p class="text-sm">${t.allHere}</p>`),
+      )}
+      <p class="text-sm text-muted-foreground">${t.note}</p>`;
+    return { title: t.title, content };
+  }
+
+  function waiting(link = true): Html | string {
+    if (settings.problems.length === 0) return '';
+    return ui.alert(
+      'attention',
+      t.waiting,
+      html`<ul class="mt-1 flex flex-wrap gap-2">
+          ${secretNames
+            .filter((name) => settings.problems.some((one) => one.split(/\W+/).includes(name)))
+            .map((name) => html`<li>${ui.badge(name)}</li>`)}
+        </ul>
+        ${link && html`<p class="mt-3">${ui.linkButton('/settings', t.open)}</p>`}`,
+    );
+  }
+
+  const locked = (): Page => ({
+    title: t.title,
+    content: html`<h1 class="text-2xl font-semibold tracking-tight">${t.title}</h1>
+      ${ui.alert(
+        'attention',
+        t.noPassword,
+        html`<p>${t.noPasswordNote}</p>
+          <pre
+            class="mt-3 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs leading-5"
+          >
+WEB_PASSWORD=…
+docker compose up -d --force-recreate logbrief</pre>`,
+      )}`,
+  });
+
+  return {
+    waiting,
+    takes: (path) =>
+      path === adoptPath || sectionAt(path) !== undefined || resetAt(path) !== undefined,
+    show(path, saved) {
+      const section = sectionAt(path);
+      if (path !== '/settings' && !section) return undefined;
+      if (!settings.secrets.web) return locked();
+      return section ? sectionPage(section, saved) : overview(saved);
+    },
+    take(path, form) {
+      const section = sectionAt(path) ?? resetAt(path);
+      try {
+        if (!section) settings.adopt();
+        else if (resetAt(path)) settings.reset(section);
+        else settings.save(section, form);
+      } catch (error) {
+        const problems = error instanceof ConfigError ? error.problems : [(error as Error).message];
+        if (!section) return overview(false, problems);
+        return sectionPage(section, false, resetAt(path) ? { problems } : { form, problems });
+      }
+      return { location: `${section ? `/settings/${section}` : '/settings'}?saved` };
+    },
+  };
+}
