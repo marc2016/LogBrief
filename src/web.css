@@ -642,6 +642,9 @@
   .stroke-border {
     stroke: var(--border);
   }
+  .stroke-chart {
+    stroke: var(--chart);
+  }
   .object-contain {
     object-fit: contain;
   }
