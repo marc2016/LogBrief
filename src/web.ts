@@ -62,6 +62,12 @@ export interface WebOptions {
 }
 
 const css = readFileSync(new URL('./web.css', import.meta.url), 'utf8');
+/** The icons of the browser tab and of the home screen of a phone. */
+const logo = (name: string) => readFileSync(new URL(`./logo/${name}`, import.meta.url));
+const icons = new Map([
+  ['/icon.svg', { type: 'image/svg+xml', content: logo('icon.svg') }],
+  ['/apple-touch-icon.png', { type: 'image/png', content: logo('touch-icon.png') }],
+]);
 const periods = [1, 6, 24, 72, 168];
 const lineLimit = 200;
 /** With fewer days there is nothing to compare. */
@@ -115,7 +121,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           ${reload && html`<meta http-equiv="refresh" content="${String(reloadAfter)}" />`}
           <title>${title} · LogBrief</title>
-          <link rel="icon" href="data:," />
+          <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+          <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+          <meta name="apple-mobile-web-app-title" content="LogBrief" />
           <link rel="stylesheet" href="/style.css" />
         </head>
         <body class="min-h-svh antialiased">
@@ -124,10 +132,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
               class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-4 sm:px-6"
             >
               <span class="flex items-center gap-2 font-semibold tracking-tight">
-                <span
-                  class="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"
-                  >${ui.icon('shield-check')}</span
-                ><span class="max-sm:sr-only">LogBrief</span></span
+                ${ui.logo('size-7')}<span class="max-sm:sr-only">LogBrief</span></span
               >
               <nav class="flex items-center gap-1">
                 ${link('/', w.current)}${link('/reports', w.reports)}${link('/map', t.map.name)}${link('/logs', w.logs)}
@@ -694,6 +699,19 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     if (!sent && request.method !== 'GET' && request.method !== 'HEAD') {
       response.setHeader('allow', 'GET, HEAD');
       return send(405, 'text/plain', 'Only GET');
+    }
+    // Browsers ask for the icons without the password, and they say nothing.
+    const icon = icons.get(request.url ?? '');
+    if (icon) {
+      // The icon of the tab has its own styles, for light and dark.
+      response.setHeader(
+        'content-security-policy',
+        "default-src 'none'; style-src 'unsafe-inline'",
+      );
+      response.setHeader('cache-control', 'public, max-age=86400');
+      response.writeHead(200, { 'content-type': icon.type });
+      response.end(request.method === 'HEAD' ? undefined : icon.content);
+      return;
     }
     if (!mayEnter(request)) {
       response.setHeader('www-authenticate', 'Basic realm="LogBrief", charset="UTF-8"');
