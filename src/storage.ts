@@ -6,7 +6,7 @@ import { writeWhole } from './compare.ts';
 import { reportName } from './delivery.ts';
 import type { Outage, Report, ReportSection } from './report.ts';
 
-const reportFile = /^(\d{4}-\d{2}-\d{2}_\d{4})\.json$/;
+const reportFile = /^(\d{4}-\d{2}-\d{2}_\d{4}(?:_week)?)\.json$/;
 
 export const statePath = (directory: string) => join(directory, 'state.json');
 
@@ -48,8 +48,12 @@ export function saveAlerts(directory: string, state: AlertState): void {
   writeWhole(alertsPath(directory), JSON.stringify(state));
 }
 
+/** Whether the report with this name is a weekly one, which may be as old as a daily one. */
+export const isWeekly = (name: string) => name.endsWith('_week');
+
 export function saveReport(directory: string, report: Report): void {
-  writeWhole(join(directory, 'reports', `${reportName(report)}.json`), JSON.stringify(report));
+  const name = `${reportName(report)}${report.kind === 'week' ? '_week' : ''}`;
+  writeWhole(join(directory, 'reports', `${name}.json`), JSON.stringify(report));
 }
 
 /** The names of the reports, the newest first. */
@@ -105,7 +109,7 @@ export function earlierTotals(
   const oldest = reportName({ created: created - compareDays * 86_400, timezone });
   const today = reportName(report).slice(0, 10);
   const earlier = listReports(directory)
-    .filter((name) => name >= oldest && name.slice(0, 10) < today)
+    .filter((name) => !isWeekly(name) && name >= oldest && name.slice(0, 10) < today)
     .reverse()
     .flatMap((name) => {
       const one = readReport(directory, name);

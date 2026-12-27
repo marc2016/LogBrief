@@ -47,6 +47,8 @@ schedule:
   time: '07:00'
   period: 24h
   timezone: Europe/Berlin
+  # A second report with trends follows the daily one on this day: monday to sunday, or off.
+  weekly: monday
 
 # Checks between the daily runs.
 watch:

@@ -47,3 +47,31 @@ export function nextRun(after: number, time: string, timezone: string): number {
 export function lastRun(at: number, time: string, timezone: string): number {
   return runs(at, time, timezone).findLast((run) => run <= at)!;
 }
+
+export const weekdays = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+] as const;
+export type Weekday = (typeof weekdays)[number];
+
+const weekdayOf = (seconds: number, timezone: string): Weekday =>
+  weekdays[new Date(clock(seconds, timezone) * 1_000).getUTCDay()]!;
+
+/** The first run after a moment that is on this day of the week. */
+export function nextWeekly(after: number, on: Weekday, time: string, timezone: string): number {
+  let run = nextRun(after, time, timezone);
+  while (weekdayOf(run, timezone) !== on) run = nextRun(run, time, timezone);
+  return run;
+}
+
+/** The last run on this day of the week that was due at a moment. */
+export function lastWeekly(at: number, on: Weekday, time: string, timezone: string): number {
+  let run = lastRun(at, time, timezone);
+  while (weekdayOf(run, timezone) !== on) run = lastRun(run - 1, time, timezone);
+  return run;
+}

@@ -15,6 +15,7 @@ import { idle, isAlive, Runs, serve } from './serve.ts';
 import { Settings } from './settings.ts';
 import { createLogWatch } from './watch.ts';
 import { createHandler, startWeb } from './web.ts';
+import { runWeek } from './week.ts';
 
 const usage = `Usage: logbrief <command> [options]
 
@@ -27,6 +28,7 @@ Commands:
 Options:
   -c, --config <file>  Configuration (default: LOGBRIEF_CONFIG or config.yaml)
       --dry-run        With run: show the report, but send and save nothing
+      --weekly         With run: make the weekly report instead of the daily one
   -h, --help           Show this help
   -v, --version        Show the version
 `;
@@ -35,12 +37,12 @@ const log = (message: string) => console.log(`${new Date().toISOString()} ${mess
 const now = () => Math.floor(Date.now() / 1_000);
 
 /** A run that reports even its own unexpected failure. */
-async function run(options: RunOptions): Promise<RunResult> {
+async function run(options: RunOptions, weekly = false): Promise<RunResult> {
   try {
-    return await runOnce(options);
+    return await (weekly ? runWeek(options) : runOnce(options));
   } catch (error) {
     log(`The run failed: ${(error as Error).stack}`);
-    return reportFailure(options, error);
+    return reportFailure(options, error, weekly ? 'week' : undefined);
   }
 }
 
@@ -112,6 +114,7 @@ async function stayRunning(settings: Settings): Promise<void> {
       signal,
       makeUp,
       run: (at) => run({ ...options, now: at }),
+      runWeek: (at) => run({ ...options, now: at }, true),
       check: async (at) => {
         if (config.origin.enabled) void watchOrigins(config.storage.directory, log);
         await watchOwnAddress(config, at, log);
@@ -128,6 +131,7 @@ async function main(): Promise<number> {
     options: {
       config: { type: 'string', short: 'c' },
       'dry-run': { type: 'boolean', default: false },
+      weekly: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -163,7 +167,10 @@ async function main(): Promise<number> {
   }
   if (command === 'run') {
     const dryRun = values['dry-run'];
-    const { report, arrived } = await run({ ...optionsOf(settings), now: now(), dryRun });
+    const { report, arrived } = await run(
+      { ...optionsOf(settings), now: now(), dryRun },
+      values.weekly,
+    );
     if (dryRun) console.log(`${reportTitle(report)}\n\n${renderText(report)}`);
     return report.status === 'failed' || !(arrived || dryRun) ? 1 : 0;
   }

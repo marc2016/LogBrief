@@ -20,6 +20,10 @@ import { readLogo } from './logos.ts';
 import { type FindOrigin, originsFailure, originText } from './origins.ts';
 import { originsSince } from './own.ts';
 import {
+  changeOf,
+  type Day,
+  describeWeek,
+  type Development,
   formatters,
   type Notable,
   outageText,
@@ -36,6 +40,7 @@ import { createSettingsPages } from './settings-page.ts';
 import {
   type EarlierTotal,
   earlierTotals,
+  isWeekly,
   listReports,
   loadAlerts,
   loadOutage,
@@ -97,12 +102,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
   const t = texts[language];
   const w = t.web;
   const clock = now ?? (() => Math.floor(Date.now() / 1_000));
-  const { number, date, time } = formatters({ language, timezone: config.schedule.timezone });
-  const percent = (value: number) =>
-    value.toLocaleString(language === 'de' ? 'de-DE' : 'en-GB', {
-      style: 'percent',
-      signDisplay: 'always',
-    });
+  const { number, average, percent, date, time } = formatters({
+    language,
+    timezone: config.schedule.timezone,
+  });
   const directory = config.storage.directory;
 
   function page(title: string, path: string, content: Html, reload = false): Html {
@@ -179,9 +182,20 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     ...new Set(entries.flatMap(({ fields }) => fields.map(([name]) => name))),
   ];
 
+  /** The averages and the change, which on a phone is below them. */
+  function weekCells(week: Development): Html {
+    const right = 'text-right whitespace-nowrap tabular-nums';
+    const change = trend(week.perDay, week.before) || steadyBadge(week);
+    const below = change && html`<span class="mt-1 block sm:hidden">${change}</span>`;
+    return html`${ui.tableCell(html`${average(week.perDay)}${below}`, right)}
+    ${ui.tableCell(week.before === undefined ? '–' : average(week.before), right)}
+    ${ui.tableCell(change || '', `max-sm:hidden ${right}`)}`;
+  }
+
   function countTable(findOrigin: FindOrigin, entries: ReportEntry[]): Html {
     const names = namesOf(entries);
-    const bars = entries.length > 1;
+    const weekly = entries.some(({ week }) => week);
+    const bars = !weekly && entries.length > 1;
     // Next to known services, the others get a picture as well, so that all are in line.
     const withServices = new Set(
       entries.flatMap(({ fields }) =>
@@ -191,14 +205,22 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const highest = Math.max(...entries.map((entry) => entry.count));
     const share = 'hidden w-1/3 min-w-20 sm:table-cell';
     return ui.table(
-      html`${names.map((name) => ui.headCell(name))}${ui.headCell(w.count, 'text-right')}${bars && ui.headCell('', share)}`,
+      html`${names.map((name) => ui.headCell(name))}${
+        weekly
+          ? html`${[w.perDay, w.before].map((name) => ui.headCell(name, 'text-right'))}${ui.headCell('', 'max-sm:hidden')}`
+          : ui.headCell(w.count, 'text-right')
+      }${bars && ui.headCell('', share)}`,
       entries.map((entry) => {
         const values = new Map(entry.fields);
         const isNew = entry.isNew && html` ${ui.badge(t.newMark, 'attention')}`;
         const size = highest > 0 ? Math.max(1, (entry.count / highest) * 100) : 0;
         return html`<tr>
           ${names.map((name, i) => valueCell(findOrigin, values.get(name) ?? '', i === 0 && isNew, withServices.has(name)))}
-          ${ui.tableCell(number(entry.count), 'text-right whitespace-nowrap tabular-nums')}
+          ${
+            entry.week
+              ? weekCells(entry.week)
+              : ui.tableCell(number(entry.count), 'text-right whitespace-nowrap tabular-nums')
+          }
           ${bars && ui.tableCell(ui.bar(size), share)}
         </tr>`;
       }),
@@ -237,11 +259,13 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     </form>`;
   }
 
-  /** How much more or less it is than in the run before. */
-  function trend({ total, previousTotal }: ReportSection): Html | false {
-    if (!previousTotal) return false;
-    const change = Math.round((total / previousTotal - 1) * 100) / 100;
-    if (change === 0) return false;
+  const steadyBadge = ({ steady }: Development): Html | false =>
+    steady !== undefined && ui.badge(t.week.steady[steady]);
+
+  /** How much more or less it is than before. */
+  function trend(total: number, before: number | undefined): Html | false {
+    const change = changeOf(total, before);
+    if (change === undefined) return false;
     return ui.badge(
       html`${ui.icon(change > 0 ? 'trending-up' : 'trending-down', 'size-3')}${percent(change)}`,
     );
@@ -251,9 +275,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     if (count.entries.length === 0) return html``;
     const rest = count.different - count.entries.length;
     const [only, ...others] = namesOf(count.entries);
+    const weekly = count.entries.some(({ week }) => week);
     const named = only === count.title && others.length === 0;
     return html`<div class="min-w-0 ${(alone || others.length > 0) && 'lg:col-span-2'}">
-      ${!named && html`<h3 class="mb-1 px-2 text-sm font-medium">${count.title}</h3>`}
+      ${(weekly || !named) && html`<h3 class="mb-1 px-2 text-sm font-medium">${weekly ? t.week.more(count.title) : count.title}</h3>`}
       ${countTable(findOrigin, count.entries)}
       ${
         rest > 0 &&
@@ -273,6 +298,28 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         count: timeline.counts[i]!,
       })),
       marks: [window.start, middle, window.end].map((at, i) => ({ at: i * 50, name: time(at) })),
+      number,
+      table: { show: w.asTable, name: w.time, count: w.count },
+    });
+  }
+
+  /** The days of both weeks next to each other. */
+  function weeksGraph(days: Day[]): Html {
+    const middle = days.length / 2;
+    const known = days.findIndex(({ count }) => count !== undefined);
+    const shown = days.slice(Math.max(known, 0));
+    return ui.graph({
+      title: w.linesOfWeeks,
+      columns: shown.map(({ start, end, count }, i) => ({
+        name: `${time(start)} – ${time(end)}${count === undefined ? ` (${w.noLogs})` : ''}`,
+        count: count ?? 0,
+        pale: i < shown.length - middle,
+      })),
+      places: days.length,
+      marks: [days[0]!.start, days[middle]!.start, days.at(-1)!.end].map((at, i) => ({
+        at: i * 50,
+        name: date(at),
+      })),
       number,
       table: { show: w.asTable, name: w.time, count: w.count },
     });
@@ -308,8 +355,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     earlier: EarlierTotal[],
     findOrigin: FindOrigin,
   ): Html {
-    const { timeline, total } = section;
+    const { timeline, total, week } = section;
     const graphs = [
+      week && weeksGraph(week.days),
       timeline && timelineGraph(w.linesPer(timeline.step), timeline, section.window),
       earlierGraph(earlier, { created, total }),
     ].filter((one) => one instanceof Html);
@@ -319,6 +367,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const description = [
       `${time(section.window.start)} – ${time(section.window.end)}`,
       section.known > 0 && t.leftOut(number(section.known)),
+      week?.steady && t.week.steady[week.steady],
     ].filter(Boolean);
     const filled = section.counts.filter(({ entries }) => entries.length > 0);
     return html`<div id="${id}">
@@ -331,7 +380,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
               `/logs?${search.toString()}`,
               html`${w.showLines}${ui.icon('arrow-right')}`,
             ),
-        )}${graphs.length > 0 && ui.cardContent(graphs, 'grid gap-6 lg:grid-cols-2 lg:gap-x-10')}${
+        )}${graphs.length > 0 && ui.cardContent(graphs, week ? '' : 'grid gap-6 lg:grid-cols-2 lg:gap-x-10')}${
           filled.length > 0 &&
           ui.cardContent(
             filled.map((count) => countView(count, filled.length === 1, findOrigin)),
@@ -342,11 +391,15 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     </div>`;
   }
 
+  const nameOf = ({ kind, created }: Report) =>
+    kind === 'week' ? w.weekOf(time(created)) : w.reportOf(time(created));
+
   function reportView(report: Report, note?: string, action: Html | false = false): Html {
     const { rating } = report;
     // Looked up when the page is shown, so that older reports have it as well.
     const findOrigin = originsSince(config, report.window.start);
-    const earlier = earlierTotals(directory, report);
+    const weekly = report.kind === 'week';
+    const earlier = weekly ? () => [] : earlierTotals(directory, report);
     const configured = new Set(config.queries.map(({ name }) => name));
     return html`${ui.card(html`
       ${ui.cardContent(
@@ -357,12 +410,13 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
               ${report.headline}
             </h1>
             ${rating && html`<p class="text-muted-foreground">${rating.summary}</p>`}
+            ${report.note && html`<p class="text-sm text-muted-foreground">${report.note}</p>`}
           </div>`,
         'flex flex-col gap-4 sm:flex-row',
       )}
       ${ui.cardContent(
         html`<p class="text-sm text-muted-foreground">
-            ${w.reportOf(time(report.created))}${note && html` · ${note}`}
+            ${nameOf(report)}${note && html` · ${note}`}
           </p>
           ${action}`,
         'flex flex-wrap items-center justify-between gap-3 border-t pt-5',
@@ -421,10 +475,16 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
             `#numbers-${i}`,
             section.title,
             number(section.total),
-            trend(section),
-            section.previousTotal === undefined
-              ? w.count
-              : t.previously(number(section.previousTotal)),
+            section.week
+              ? trend(section.week.perDay, section.week.before)
+              : trend(section.total, section.previousTotal),
+            section.week
+              ? describeWeek({ ...section.week, steady: undefined }, report)
+                  .slice(0, 2)
+                  .join(', ')
+              : section.previousTotal === undefined
+                ? w.count
+                : t.previously(number(section.previousTotal)),
           ),
         )}
       </div>`
@@ -441,33 +501,40 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     )}`;
   }
 
-  function reports(): Html {
-    const rows = listReports(directory).flatMap((name) => {
+  function reportList(names: string[]): Html | false {
+    const rows = names.flatMap((name) => {
       const report = readReport(directory, name);
       return report ? [{ name, report }] : [];
     });
-    if (rows.length === 0) return message(w.noReport);
+    if (rows.length === 0) return false;
+    return html`<ul class="divide-y overflow-hidden rounded-xl border bg-card shadow-sm">
+      ${rows.map(
+        ({ name, report }) =>
+          html`<li>
+            <a
+              href="/reports/${name}"
+              class="flex items-center gap-3 px-4 py-3 transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent sm:gap-4 sm:px-6"
+            >
+              ${ui.medal(report.status)}
+              <span class="grid min-w-0 flex-1 gap-0.5">
+                <span class="font-medium wrap-anywhere">${report.headline}</span>
+                <span class="text-sm text-muted-foreground tabular-nums"
+                  >${report.kind === 'week' ? nameOf(report) : time(report.created)} ·
+                  ${t.status[report.status]}</span
+                >
+              </span>
+              <span class="text-muted-foreground">${ui.icon('chevron-right')}</span>
+            </a>
+          </li>`,
+      )}
+    </ul>`;
+  }
+
+  function reports(): Html {
+    const list = reportList(listReports(directory));
+    if (!list) return message(w.noReport);
     return html`<h1 class="text-2xl font-semibold tracking-tight">${w.reports}</h1>
-      <ul class="divide-y overflow-hidden rounded-xl border bg-card shadow-sm">
-        ${rows.map(
-          ({ name, report }) =>
-            html`<li>
-              <a
-                href="/reports/${name}"
-                class="flex items-center gap-3 px-4 py-3 transition-colors outline-none hover:bg-accent/50 focus-visible:bg-accent sm:gap-4 sm:px-6"
-              >
-                ${ui.medal(report.status)}
-                <span class="grid min-w-0 flex-1 gap-0.5">
-                  <span class="font-medium wrap-anywhere">${report.headline}</span>
-                  <span class="text-sm text-muted-foreground tabular-nums"
-                    >${time(report.created)} · ${t.status[report.status]}</span
-                  >
-                </span>
-                <span class="text-muted-foreground">${ui.icon('chevron-right')}</span>
-              </a>
-            </li>`,
-        )}
-      </ul>`;
+      ${list}`;
   }
 
   async function logs(parameters: URLSearchParams): Promise<Html> {
@@ -580,10 +647,17 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       const { time: at, timezone } = config.schedule;
       const next = w.nextRun(time(nextRun(clock(), at, timezone)));
       const busy = runs?.busy ?? false;
-      const report = listReports(directory)
+      const names = listReports(directory);
+      const report = names
+        .filter((name) => !isWeekly(name))
         .slice(0, 5)
         .map((name) => readReport(directory, name))
         .find((one) => one !== undefined);
+      // It comes together with a daily one, which would hide it.
+      const lastWeek = names
+        .filter(isWeekly)
+        .slice(0, 1)
+        .find((name) => clock() - (readReport(directory, name)?.created ?? 0) < 86_400);
       const outage = config.watch.silence !== undefined && loadOutage(directory);
       const warning =
         outage &&
@@ -609,7 +683,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       return page(
         w.current,
         path,
-        html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${newSince}${
+        html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${newSince}${lastWeek && reportList([lastWeek])}${
           report
             ? reportView(report, next, starter(busy))
             : ui.card(
@@ -631,10 +705,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       return page(t.map.name, path, mapView(language, hasQueries));
     }
     if (path === '/logs') return page(w.logs, path, await logs(url.searchParams));
-    const name = /^\/reports\/([\d_-]+)$/.exec(path)?.[1];
+    const name = /^\/reports\/([\d_-]+(?:_week)?)$/.exec(path)?.[1];
     const report = name && readReport(directory, name);
     if (!report) throw new NotFound();
-    return page(w.reportOf(time(report.created)), '/reports', reportView(report));
+    return page(nameOf(report), '/reports', reportView(report));
   }
 
   let kept: { time: number; data: Promise<string> } | undefined;

@@ -1,0 +1,6 @@
+- [x] 1.1 Setting `schedule.weekly`, the weekly run and making up for a missed one
+- [x] 1.2 Count both weeks by day and find trends
+- [x] 1.3 Rating, text and delivery of the weekly report
+- [x] 1.4 `logbrief run --weekly`
+- [x] 2.1 The weekly report in the web interface
+- [x] 2.2 README and example configuration

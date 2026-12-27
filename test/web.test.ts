@@ -512,3 +512,54 @@ test('the own address is marked, as far as it was the own one at the time', asyn
     assert.ok(!body.includes('Niederlande'), path);
   }
 });
+
+test('a weekly report has its own page, and the start page keeps the daily one', async (context) => {
+  const day = 86_400;
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    start: created - (14 - i) * day,
+    end: created - (13 - i) * day,
+    count: i === 2 ? undefined : i < 7 ? 100 : 160,
+  }));
+  const development = { perDay: 160, before: 100, trend: 'more' as const };
+  const [section] = report().sections;
+  const weekly = report({
+    kind: 'week',
+    headline: 'Es wird mehr',
+    note: 'Ein Hinweis',
+    sections: [
+      {
+        ...section!,
+        total: 1_120,
+        previousTotal: undefined,
+        week: { ...development, days },
+        counts: [
+          {
+            title: 'Quelle',
+            entries: [
+              { fields: [['Quelle', evil]], count: 1_120, isNew: false, week: development },
+            ],
+            different: 1,
+            otherNew: 0,
+          },
+        ],
+      },
+    ],
+  });
+  const get = await open(context, { reports: [weekly, report()] });
+  const start = (await get('/')).body;
+  assert.ok(start.includes('Alles ruhig') && start.includes('1.234'));
+  assert.ok(start.includes('href="/reports/2026-01-02_0700_week"'));
+  assert.ok((await get('/reports')).body.includes('Wochenbericht vom 02.01., 07:00'));
+  const { status, body } = await get('/reports/2026-01-02_0700_week');
+  assert.equal(status, 200);
+  for (const text of [
+    'Es wird mehr',
+    'Ein Hinweis',
+    '160 je Tag, Woche davor: 100',
+    `+60${nbsp}%`,
+    'Mehr geworden: Quelle',
+    '(keine Logs)',
+  ])
+    assert.ok(body.includes(text), text);
+  assert.ok(!body.includes(evil));
+});

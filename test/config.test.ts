@@ -28,7 +28,12 @@ function problems(action: () => unknown): string[] {
 test('a minimal configuration gets the defaults of the specification', () => {
   const config = parseConfig(minimal);
   assert.equal(config.source.url, 'http://loki:3100');
-  assert.deepEqual(config.schedule, { time: '07:00', period: 86_400, timezone: 'UTC' });
+  assert.deepEqual(config.schedule, {
+    time: '07:00',
+    period: 86_400,
+    timezone: 'UTC',
+    weekly: 'monday',
+  });
   assert.deepEqual(config.delivery, {});
   assert.equal(config.privacy.replace, 'all');
   assert.equal(config.queries[0]!.count[0]!.new, 'mark');

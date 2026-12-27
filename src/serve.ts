@@ -6,8 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { loadState } from './compare.ts';
 import type { Config } from './config.ts';
 import type { RunResult } from './run.ts';
-import { lastRun, nextRun } from './schedule.ts';
-import { statePath } from './storage.ts';
+import { lastRun, lastWeekly, nextRun, nextWeekly } from './schedule.ts';
+import { isWeekly, listReports, readReport, statePath } from './storage.ts';
 
 const aliveFile = join(tmpdir(), 'logbrief-alive');
 /** A run may take a while: slow queries, two attempts of Claude, repeated sending. */
@@ -33,6 +33,15 @@ export function missedRun(config: Config, now: number): boolean {
   }
   const { time, timezone } = config.schedule;
   return ends.length > 0 && Math.max(...ends) < lastRun(now, time, timezone);
+}
+
+/** The same for the weekly report. Before the first one, nothing was missed. */
+export function missedWeek({ schedule, storage }: Config, now: number): boolean {
+  const { weekly, time, timezone } = schedule;
+  if (weekly === 'off') return false;
+  const last = listReports(storage.directory).find(isWeekly);
+  const report = last && readReport(storage.directory, last);
+  return report ? report.created < lastWeekly(now, weekly, time, timezone) : false;
 }
 
 /** At most one run a minute: reports are named by the minute. */
@@ -80,6 +89,8 @@ export class Runs {
 export interface ServeOptions {
   config: Config;
   run: (now: number) => Promise<RunResult>;
+  /** Makes the weekly report, after the daily one of its day. */
+  runWeek?: (now: number) => Promise<RunResult>;
   /** Called every `watch.every` seconds between the runs. */
   check?: (now: number) => Promise<void>;
   /** Where others ask for runs outside the schedule. */
@@ -107,6 +118,14 @@ export async function idle(signal: AbortSignal): Promise<void> {
   }
 }
 
+/** A kind of report with its own schedule and its own repetitions. */
+interface Turn {
+  run: (now: number) => Promise<RunResult>;
+  next: (after: number) => number;
+  due: number;
+  failed: number;
+}
+
 export async function serve(options: ServeOptions): Promise<void> {
   const { config, run, check, log, signal } = options;
   const runs = options.runs ?? new Runs();
@@ -116,12 +135,28 @@ export async function serve(options: ServeOptions): Promise<void> {
   const show = (seconds: number) =>
     new Date(seconds * 1_000).toLocaleString('sv-SE', { timeZone: timezone });
 
-  let failed = 0;
-  let due = nextRun(clock(), time, timezone);
-  if (options.makeUp !== false && missedRun(config, clock())) {
+  const makeUp = options.makeUp !== false;
+  const next = (after: number) => nextRun(after, time, timezone);
+  const daily: Turn = { run, next, due: next(clock()), failed: 0 };
+  if (makeUp && missedRun(config, clock())) {
     log('The last run was missed, it is made up for now');
-    due = clock();
-  } else log(`Next run: ${show(due)} (${timezone})`);
+    daily.due = clock();
+  } else log(`Next run: ${show(daily.due)} (${timezone})`);
+
+  // The daily one is first if both are due.
+  const turns = [daily];
+  const { weekly } = config.schedule;
+  if (options.runWeek && weekly !== 'off') {
+    const next = (after: number) => nextWeekly(after, weekly, time, timezone);
+    const missed = makeUp && missedWeek(config, clock());
+    const due = missed ? clock() : next(clock());
+    turns.push({ run: options.runWeek, next, due, failed: 0 });
+    log(
+      missed
+        ? 'The last weekly report was missed, it is made up for now'
+        : `Next weekly report: ${show(due)} (${timezone})`,
+    );
+  }
 
   const every = check && config.watch.every;
   let nextCheck = every === undefined ? Infinity : clock();
@@ -136,7 +171,7 @@ export async function serve(options: ServeOptions): Promise<void> {
         log(`The check failed: ${(error as Error).stack}`);
       }
     }
-    const left = due - clock();
+    const left = Math.min(...turns.map(({ due }) => due)) - clock();
     if (left > 0 && !runs.requested) {
       // Short steps, because timers stand still while a machine sleeps.
       const step = Math.min(left, Math.max(nextCheck - clock(), 0), 30);
@@ -145,19 +180,20 @@ export async function serve(options: ServeOptions): Promise<void> {
     }
     const onlyAsked = left > 0;
     if (onlyAsked) log('A report was asked for');
-    const { arrived, report } = await runs.make(clock(), run);
+    const turn = onlyAsked ? daily : turns.find(({ due }) => due <= clock())!;
+    const { arrived, report } = await runs.make(clock(), turn.run);
     log(`Run finished: ${report.status}`);
     // The schedule stays, but a report that arrived makes a pending repetition needless.
-    if (onlyAsked && !(arrived && failed > 0)) {
+    if (onlyAsked && !(arrived && turn.failed > 0)) {
       if (!arrived) log('Nothing could be sent');
-    } else if (!arrived && failed < retries) {
-      failed++;
-      due = clock() + retryAfter;
-      log(`Nothing could be sent, trying again at ${show(due)}`);
+    } else if (!arrived && turn.failed < retries) {
+      turn.failed++;
+      turn.due = clock() + retryAfter;
+      log(`Nothing could be sent, trying again at ${show(turn.due)}`);
     } else {
-      failed = 0;
-      due = nextRun(clock(), time, timezone);
-      log(`Next run: ${show(due)} (${timezone})`);
+      turn.failed = 0;
+      turn.due = turn.next(clock());
+      log(`Next ${turn === daily ? 'run' : 'weekly report'}: ${show(turn.due)} (${timezone})`);
     }
   }
 }

@@ -10,6 +10,7 @@ import { updateOrigins } from './origins.ts';
 import { originsSince, updateOwnAddress } from './own.ts';
 import { createPrivacy } from './privacy.ts';
 import {
+  type Draft,
   draftReport,
   failureReport,
   finishReport,
@@ -62,13 +63,18 @@ export async function send(
 }
 
 /** Sends a report that is not about logs, because something went wrong. */
-export async function reportFailure(options: RunOptions, error: unknown): Promise<RunResult> {
+export async function reportFailure(
+  options: RunOptions,
+  error: unknown,
+  kind?: 'week',
+): Promise<RunResult> {
   const { config, now } = options;
   const window = { start: now - config.schedule.period, end: now };
-  return finish(options, failureReport(config, now, window, 'failed', [messageOf(error)]));
+  const report = failureReport(config, now, window, 'failed', [messageOf(error)]);
+  return finish(options, { ...report, kind });
 }
 
-async function finish(options: RunOptions, report: Report): Promise<RunResult> {
+export async function finish(options: RunOptions, report: Report): Promise<RunResult> {
   const { config, now, log } = options;
   if (options.dryRun) return { report, arrived: false };
   const { directory, keep_days: keepDays } = config.storage;
@@ -88,8 +94,32 @@ async function finish(options: RunOptions, report: Report): Promise<RunResult> {
   return { report, arrived: arrived && (delivers || saved) };
 }
 
+/** Adds the origins of addresses and the rating, then keeps and sends the report. */
+export async function rateAndFinish(options: RunOptions, draft: Draft): Promise<RunResult> {
+  const { config, secrets, now, log } = options;
+  if (config.origin.enabled) await updateOrigins(config.storage.directory, log);
+  await updateOwnAddress(config, now, log);
+  draft.origins = originsOf(draft, originsSince(config, draft.window.start));
+  let rating: Rating | { failed: string } | undefined;
+  if (config.claude.enabled && secrets.claude) {
+    try {
+      rating = await rate(summaryForClaude(draft, config.origin.claude), {
+        config: config.claude,
+        secret: secrets.claude,
+        privacy: createPrivacy(config.privacy),
+        command: options.claudeCommand ?? (await claudeCode(config.storage.directory, log)),
+      });
+    } catch (error) {
+      if (!(error instanceof ClaudeError)) throw error;
+      log(`Claude: ${error.message}`);
+      rating = { failed: error.message };
+    }
+  }
+  return finish(options, finishReport(draft, rating));
+}
+
 export async function runOnce(options: RunOptions): Promise<RunResult> {
-  const { config, secrets, loki, now, log } = options;
+  const { config, loki, now, log } = options;
   const t = texts[config.claude.language];
   const { period } = config.schedule;
   const problems: string[] = [];
@@ -150,27 +180,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const start = Math.min(...results.map((result) => result.window.start));
   const draft = draftReport(config, now, { start, end: now }, compared, failures);
   draft.problems.unshift(...problems);
-  if (config.origin.enabled) await updateOrigins(config.storage.directory, log);
-  await updateOwnAddress(config, now, log);
-  draft.origins = originsOf(draft, originsSince(config, start));
-
-  let rating: Rating | { failed: string } | undefined;
-  if (config.claude.enabled && secrets.claude) {
-    try {
-      rating = await rate(summaryForClaude(draft, config.origin.claude), {
-        config: config.claude,
-        secret: secrets.claude,
-        privacy: createPrivacy(config.privacy),
-        command: options.claudeCommand ?? (await claudeCode(config.storage.directory, log)),
-      });
-    } catch (error) {
-      if (!(error instanceof ClaudeError)) throw error;
-      log(`Claude: ${error.message}`);
-      rating = { failed: error.message };
-    }
-  }
-
-  const done = await finish(options, finishReport(draft, rating));
+  const done = await rateAndFinish(options, draft);
   // What nobody has been told yet must count as new again in the next run.
   if (done.arrived) saveState(statePath(config.storage.directory), remember(state, results, days));
   return done;
