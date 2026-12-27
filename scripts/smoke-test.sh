@@ -28,14 +28,19 @@ grep -q 'ANTHROPIC_API_KEY is missing' <<<"$output"
 echo "- says that Loki cannot be reached"
 output="$(docker run --rm "${options[@]}" "$image" run --dry-run || true)"
 grep -q 'Loki cannot be reached' <<<"$output"
+echo "- knows country and provider without a network"
+docker run --rm --network none --read-only --entrypoint node "$image" -e "
+  import('/app/src/origins.ts').then(({ originsIn }) => {
+    const { country, provider } = originsIn('/data')('8.8.8.8') ?? {};
+    console.log(country, provider);
+    process.exit(country === 'US' && /Google/.test(provider) ? 0 : 1);
+  })"
 echo "- serves, is healthy and stops at once"
 docker run -d --name "$name" "${options[@]}" "$image" >/dev/null
 sleep 3
 docker exec "$name" logbrief health
 docker logs "$name" | grep 'Next run'
 docker exec "$name" node -e "fetch('http://127.0.0.1:8080/').then(async (r) => process.exit(r.ok && (await r.text()).includes('LogBrief') ? 0 : 1))"
-echo "- gets the lists for the origin of addresses"
-timeout 300 sh -c "until [ \"\$(docker logs '$name' | grep -c 'Updated the list')\" = 2 ]; do sleep 2; done"
 echo "- gets Claude Code"
 timeout 300 sh -c "until docker logs '$name' | grep 'Claude Code .* is ready'; do sleep 2; done"
 docker exec -e HOME=/tmp "$name" sh -c '/data/claude-code/*/claude --version'

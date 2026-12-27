@@ -86,7 +86,7 @@ privacy:
   # keep: [192.168.1.1]      # never replaced
 
 # Country and provider next to public addresses. They come from two public lists (about 20 MB)
-# that LogBrief gets from GitHub once a week and searches itself.
+# that LogBrief renews from GitHub once a week and searches itself.
 origin:
   enabled: true
   claude: false # true: Claude gets them too, even if it does not get to see the address

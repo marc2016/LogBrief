@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseConfig } from '../src/config.ts';
-import { connectionsOf, countryOf, readConnections } from '../src/connections.ts';
+import { connectionsOf, countryOf, readConnections, shareOut } from '../src/connections.ts';
 import { createLoki, type LokiGroups } from '../src/loki.ts';
 import type { FindOrigin } from '../src/origins.ts';
 
@@ -72,6 +72,8 @@ test('reads who connected from where, hour by hour', async () => {
       asked.push({ logql, start, end });
       assert.equal(step, hour);
       const last: [number, number] = [current + hour, 3];
+      const within = (points: [number, number][]) =>
+        points.filter(([time]) => time >= start && time <= end);
       if (!logql.startsWith('topk'))
         return [
           {
@@ -82,23 +84,29 @@ test('reads who connected from where, hour by hour', async () => {
             ],
           },
         ];
-      if (logql.includes('"fw"')) return [{ labels: { src: '198.51.100.9' }, points: [last] }];
+      if (logql.includes('"fw"'))
+        return [{ labels: { src: '198.51.100.9' }, points: within([last]) }];
       return [
         {
           labels: { host: 'cloud.example.org', client: '203.0.113.7' },
-          points: [[current, 1], last],
+          points: within([[current, 1], last]),
         },
-        { labels: { host: 'cloud.example.org', client: '192.168.1.5' }, points: [last] },
+        { labels: { host: 'cloud.example.org', client: '192.168.1.5' }, points: within([last]) },
       ];
     },
   };
   const found = await readConnections(loki, config(visits + blocked), now, origins);
   assert.equal(found.starts.length, 24);
   assert.equal(found.starts.at(-1), current);
-  assert.deepEqual([asked[0]!.start, asked[0]!.end], [current - 22 * hour, current + hour]);
+  const [all, ...parts] = asked.filter(({ logql }) => logql.includes('"npm"'));
+  assert.deepEqual([all!.start, all!.end], [current - 22 * hour, current + hour]);
+  assert.deepEqual(
+    parts.map(({ start }) => start).sort((a, b) => a - b),
+    found.starts.map((one) => one + hour),
+  );
   assert.match(
-    asked[0]!.logql,
-    /^topk\(20, sum by \(client, host\) \(count_over_time\(.* \[3600s\]\)\)\)$/,
+    parts[0]!.logql,
+    /^topk\(500, sum by \(client, host\) \(count_over_time\(.* \[3600s\]\)\)\)$/,
   );
   const short = found.connections.map(({ hours, ...one }) => ({ ...one, last: hours.slice(-2) }));
   assert.deepEqual(short, [
@@ -123,6 +131,30 @@ test('reads who connected from where, hour by hour', async () => {
     },
     { from: '198.51.100.9', country: '', provider: '', to: '', kind: 'blocked', last: [0, 3] },
   ]);
+});
+
+test('an hour names as many addresses as Loki allows', () => {
+  assert.deepEqual(shareOut(500), { hours: 1, perHour: 500 });
+  assert.deepEqual(shareOut(20_000), { hours: 10, perHour: 2_000 });
+  assert.deepEqual(shareOut(100_000), { hours: 24, perHour: 4_166 });
+});
+
+test('what is too much for the page keeps its country', async () => {
+  const many = Array.from({ length: 1_600 }, (_, i) => `203.0.${i >> 8}.${i & 255}`);
+  const loki: LokiGroups = {
+    groups: async (logql, start, end) => {
+      const time = current + hour;
+      if (time < start || time > end) return [];
+      if (!logql.startsWith('topk')) return [{ labels: {}, points: [[time, many.length]] }];
+      return many.map((src) => ({ labels: { src }, points: [[time, 1]] }));
+    },
+  };
+  const settings = config(blocked);
+  settings.source.max_series = 20_000;
+  const found = await readConnections(loki, settings, now, () => ({ country: 'NL' }));
+  assert.deepEqual([...new Set(found.connections.map(({ country }) => country))], ['NL']);
+  const rest = found.connections.find(({ from }) => from === '')!;
+  assert.equal(rest.hours.at(-1), 100);
 });
 
 test('a query that fails does not take the others along', async () => {

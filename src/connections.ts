@@ -13,7 +13,10 @@ export type ConnectionKind = Connections['kind'];
 export interface Connection {
   /** Empty for all those that are too many to be named. */
   from: string;
-  /** ISO 3166, "LAN" for an internal or the own address, or empty if it is not known. */
+  /**
+   * ISO 3166, "LAN" for an internal or the own address, or empty if it is not known or if the
+   * addresses were too many to be looked up.
+   */
   country: string;
   provider: string;
   /** It is the public address of the own connection. */
@@ -35,8 +38,21 @@ export interface ConnectionsOfDay {
 
 const hour = 3_600;
 const hoursShown = 24;
-/** More would only make the page slow. */
+/** More would only make the page slow. The others are added up by country. */
 const mostConnections = 1_500;
+/** With so many addresses in an hour, hardly any connection is left without a country. */
+const enoughPerHour = 2_000;
+/** How many requests for a query run at the same time. */
+const atOnce = 4;
+
+/**
+ * How many hours one request covers, and how many addresses it names in each. Every hour may
+ * have other ones, and all in the answer together have to stay below the limit of Loki.
+ */
+export function shareOut(maxSeries: number): { hours: number; perHour: number } {
+  const hours = Math.min(hoursShown, Math.max(1, Math.floor(maxSeries / enoughPerHour)));
+  return { hours, perHour: Math.floor(maxSeries / hours) };
+}
 
 /** The queries of the examples, so that the map works without further settings. */
 const usual: Readonly<Record<string, Connections>> = {
@@ -62,14 +78,32 @@ async function count(
   lines: string,
   { from, to }: Connections,
   starts: number[],
-  perHour: number,
+  maxSeries: number,
 ): Promise<Counted[]> {
   const points = [starts[0]! + hour, starts.at(-1)! + hour, hour] as const;
   const by = [from, ...(to === undefined ? [] : [to])].join(', ');
   const counted = `count_over_time(${lines} | keep ${by} [${hour}s])`;
-  const [named, all] = await Promise.all([
-    loki.groups(`topk(${perHour}, sum by (${by}) (${counted}))`, ...points),
+  const { hours: length, perHour } = shareOut(maxSeries);
+  const parts = Array.from(
+    { length: Math.ceil(starts.length / length) },
+    (_, i) => points[0] + i * length * hour,
+  );
+  const named = new Map<string, Awaited<ReturnType<LokiGroups['groups']>>[number]>();
+  const readParts = async () => {
+    for (let first = parts.shift(); first !== undefined; first = parts.shift()) {
+      const last = Math.min(first + (length - 1) * hour, points[1]);
+      const logql = `topk(${perHour}, sum by (${by}) (${counted}))`;
+      for (const one of await loki.groups(logql, first, last, hour)) {
+        const key = JSON.stringify(by.split(', ').map((name) => one.labels[name]));
+        const same = named.get(key);
+        if (same) same.points.push(...one.points);
+        else named.set(key, { ...one, points: [...one.points] });
+      }
+    }
+  };
+  const [all] = await Promise.all([
     loki.groups(`sum(count_over_time(${lines} [${hour}s]))`, ...points),
+    ...Array.from({ length: atOnce }, readParts),
   ]);
   const inHours = (one: { points: [number, number][] } | undefined) => {
     const hours = starts.map(() => 0);
@@ -79,7 +113,7 @@ async function count(
     }
     return hours;
   };
-  const found = named
+  const found = [...named.values()]
     .map((one) => ({
       from: clean(one.labels[from] ?? ''),
       to: to === undefined ? '' : clean(one.labels[to] ?? '') || '–',
@@ -120,8 +154,6 @@ export async function readConnections(
     { length: hoursShown },
     (_, i) => current - (hoursShown - 1 - i) * hour,
   );
-  // Every hour may have other addresses, and all of them together have to stay below the limit.
-  const perHour = Math.min(250, Math.max(5, Math.floor(config.source.max_series / hoursShown)));
   const failures: ConnectionsOfDay['failures'] = [];
 
   const read = async (query: Query): Promise<Connection[]> => {
@@ -129,7 +161,7 @@ export async function readConnections(
     if (!connections) return [];
     try {
       const lines = filteredLines(query, knownFilter(query, config.known));
-      const counted = await count(loki, lines, connections, starts, perHour);
+      const counted = await count(loki, lines, connections, starts, config.source.max_series);
       return counted.map((one) => {
         const address = isIP(one.from) !== 0 && !one.from.includes('%');
         const internal = address && isInternal(one.from);

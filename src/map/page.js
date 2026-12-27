@@ -239,7 +239,10 @@ function start(content, world) {
       return button;
     };
     const below = 'mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground';
-    const origin = [look.country(row.country), row.provider].filter(Boolean).join(', ');
+    const origin =
+      row.country === OTHERS
+        ? words.tooMany
+        : [look.country(row.country), row.provider].filter(Boolean).join(', ');
     const cell = 'p-2 align-top';
     const service = element('span', 'block', pick({ key: 'to', id: row.to }));
     const { name, logo } = content.services[row.to] ?? {};
@@ -316,7 +319,10 @@ function start(content, world) {
 
     $('chosen').textContent = `${chosen ? nameOf(chosen) : words.all}, ${range()}`;
     $('clear').hidden = !chosen;
-    const counted = rows.filter((row) => countOf(row) > 0).sort((a, b) => countOf(b) - countOf(a));
+    // Single addresses first; what is only added up says less.
+    const counted = rows
+      .filter((row) => countOf(row) > 0)
+      .sort((a, b) => (a.from === '') - (b.from === '') || countOf(b) - countOf(a));
     const listed = counted.slice(0, showAll ? mostRows : fewRows);
     const body = document.querySelector('tbody');
     body.replaceChildren(...listed.map(tableRow));

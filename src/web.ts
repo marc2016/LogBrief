@@ -17,7 +17,7 @@ import { Html, html } from './html.ts';
 import type { Loki, LokiGroups, LokiLines, LokiSeries } from './loki.ts';
 import { mapData, mapFiles, mapPolicy, mapView } from './map-page.ts';
 import { readLogo } from './logos.ts';
-import { type FindOrigin, originText } from './origins.ts';
+import { type FindOrigin, originsFailure, originText } from './origins.ts';
 import { originsSince } from './own.ts';
 import {
   formatters,
@@ -588,6 +588,14 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       const warning =
         outage &&
         ui.alert('attention', t.emptyHeadline, html`<p>${outageText(config, outage)}</p>`);
+      const failure = config.origin.enabled && originsFailure(directory);
+      const noOrigins =
+        failure &&
+        ui.alert(
+          'attention',
+          t.noOrigins,
+          html`<p class="wrap-anywhere">${t.originsFailed(failure)}</p>`,
+        );
       // Sent since that report, which may say that all is fine.
       const alerts = config.watch.alerts
         ? loadAlerts(directory).alerts.filter((one) => one.time > (report?.created ?? 0))
@@ -601,7 +609,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       return page(
         w.current,
         path,
-        html`${settingsPages.waiting()}${warning || ''}${newSince}${
+        html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${newSince}${
           report
             ? reportView(report, next, starter(busy))
             : ui.card(
@@ -637,7 +645,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       const findOrigin = originsSince(config, now - 86_400);
       const data = readConnections(loki, config, now, findOrigin).then((found) => {
         if (found.failures.length > 0) kept = undefined;
+        const failure = config.origin.enabled && originsFailure(directory);
         return mapData(found, {
+          problem: failure ? `${t.noOrigins}. ${t.originsFailed(failure)}` : undefined,
           language,
           timezone: config.schedule.timezone,
           serviceOf: findService,

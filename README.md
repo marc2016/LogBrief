@@ -138,8 +138,9 @@ can also be set in the web interface.
 
 Next to public addresses, the report and the web interface show the country and the provider,
 for example `203.0.113.7 [Deutschland, Example GmbH]`. LogBrief looks them up itself, in two public
-lists that it downloads from GitHub once a week (about 20 MB, kept in `/data`). Nobody is told
-which addresses you look up. The lists come from
+lists that are part of the image. Once they are older than a week, it downloads newer ones from
+GitHub (about 20 MB, kept in `/data`); where that is not possible, those of the image stay in use.
+Nobody is told which addresses you look up. The lists come from
 [ip-location-db](https://github.com/sapics/ip-location-db) and are in the public domain.
 
 The country is an estimate, and with a VPN it is that of the VPN. Claude gets neither, unless you
@@ -201,6 +202,9 @@ queries:
 
 `to` is not needed with `blocked`, and `connections: false` leaves a query out. Places are only as
 exact as the country, and your home is drawn in the country of `schedule.timezone`.
+
+If many lines count as "too many to look up each one", raise `max_query_series` in Loki and
+`source.max_series`: with 20,000, the map knows at least 2,000 addresses of every hour.
 
 ### Services
 

@@ -4,8 +4,14 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { originsIn, originText, updateOrigins } from '../src/origins.ts';
-import { countryList, placeLists, providerList, temporary } from './helpers.ts';
+import {
+  originsFailure,
+  originsIn,
+  originText,
+  updateOrigins,
+  watchOrigins,
+} from '../src/origins.ts';
+import { addressList, countryList, placeLists, providerList, temporary } from './helpers.ts';
 
 /** A server with the lists, or with something else. */
 async function serverWith(t: TestContext, files: Record<string, Buffer | string>) {
@@ -81,4 +87,54 @@ test('a damaged list is like none', () => {
   placeLists(directory);
   writeFileSync(join(directory, 'origins', 'user-country.mmdb'), 'broken');
   assert.equal(originsIn(directory)('203.0.113.7')?.country, undefined);
+});
+
+test('after a failure it says why, waits, and tries again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const directory = temporary();
+  const files: Record<string, Buffer> = {};
+  const { asked, url } = await serverWith(t, files);
+  const logged: string[] = [];
+  const watch = () => watchOrigins(directory, (message) => logged.push(message), url);
+  assert.equal(originsFailure(directory), undefined);
+  await watch();
+  assert.equal(originsFailure(directory), 'HTTP 404');
+  await watch();
+  assert.equal(asked.length, 2, 'not again at once');
+  t.mock.timers.tick(15 * 60_000);
+  await watch();
+  assert.equal(asked.length, 4);
+  assert.equal(logged.length, 2, 'the same reason only once');
+
+  Object.assign(files, both);
+  t.mock.timers.tick(15 * 60_000);
+  await watch();
+  assert.equal(originsFailure(directory), undefined);
+  assert.equal(originsIn(directory)('203.0.113.7')?.country, 'NL');
+});
+
+test('the lists of the image are enough, unless there is a newer one', async (t) => {
+  const image = temporary();
+  placeLists(image);
+  process.env.LOGBRIEF_LISTS = join(image, 'origins');
+  t.after(() => delete process.env.LOGBRIEF_LISTS);
+  const directory = temporary();
+  const { asked, url } = await serverWith(t, {});
+  await updateOrigins(directory, () => {}, url);
+  assert.deepEqual(asked, [], 'they are new enough');
+  assert.equal(originsIn(directory)('203.0.113.7')?.country, 'NL');
+
+  const old = Date.now() / 1_000 - 8 * 86_400;
+  for (const name of Object.keys(both)) utimesSync(join(image, 'origins', name), old, old);
+  await updateOrigins(directory, () => {}, url);
+  assert.equal(asked.length, 2);
+  assert.equal(originsFailure(directory), undefined);
+  assert.equal(originsIn(directory)('203.0.113.7')?.country, 'NL');
+
+  placeLists(directory);
+  writeFileSync(
+    join(directory, 'origins', 'user-country.mmdb'),
+    addressList('country_code', { '203.0.113.7': 'FR' }),
+  );
+  assert.equal(originsIn(directory)('203.0.113.7')?.country, 'FR');
 });

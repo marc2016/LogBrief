@@ -7,7 +7,7 @@ import { type Config, ConfigError } from './config.ts';
 import { channelsOf } from './delivery.ts';
 import { createLoki } from './loki.ts';
 import { updateLogos } from './logos.ts';
-import { updateOrigins } from './origins.ts';
+import { updateOrigins, watchOrigins } from './origins.ts';
 import { watchOwnAddress } from './own.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
@@ -113,6 +113,7 @@ async function stayRunning(settings: Settings): Promise<void> {
       makeUp,
       run: (at) => run({ ...options, now: at }),
       check: async (at) => {
+        if (config.origin.enabled) void watchOrigins(config.storage.directory, log);
         await watchOwnAddress(config, at, log);
         // Without logs there is nothing new to find, and the message about that is enough.
         if (await watchLogs(at)) await watchAlerts(at);

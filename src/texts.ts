@@ -56,6 +56,10 @@ const en = {
   ownAddress: 'own address',
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
+  noOrigins: 'Country and provider are missing',
+  originsFailed: (reason: string) =>
+    `The lists for them could not be downloaded from GitHub: ${reason}. ` +
+    'LogBrief tries again every 15 minutes.',
   web: {
     current: 'Current',
     reports: 'Reports',
@@ -126,6 +130,7 @@ const en = {
     unknown: 'Unknown origin',
     others: 'Others',
     otherAddresses: 'Other addresses',
+    tooMany: 'Too many to look up each one',
     firewall: 'Firewall',
     home: 'Your home',
     loading: 'Reading the logs …',
@@ -326,6 +331,10 @@ const de: Texts = {
   ownAddress: 'eigene Adresse',
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
+  noOrigins: 'Land und Anbieter fehlen',
+  originsFailed: (reason) =>
+    `Die Listen dafür konnten nicht von GitHub geladen werden: ${reason}. ` +
+    'LogBrief versucht es alle 15 Minuten wieder.',
   web: {
     current: 'Aktuell',
     reports: 'Berichte',
@@ -401,6 +410,7 @@ const de: Texts = {
     unknown: 'Unbekannte Herkunft',
     others: 'Weitere',
     otherAddresses: 'Weitere Adressen',
+    tooMany: 'Zu viele, um jede nachzuschlagen',
     firewall: 'Firewall',
     home: 'Dein Zuhause',
     loading: 'Die Logs werden gelesen …',
