@@ -172,8 +172,9 @@ export const button = (content: Html | string) =>
   </button>`;
 
 /** For what is not the main thing to do on a page. */
-export const quietButton = (content: Html | string) =>
+export const quietButton = (content: Html | string, more: Html | false = false) =>
   html`<button
+    ${more}
     class="h-10 cursor-pointer border bg-background px-4 shadow-xs hover:bg-accent hover:text-accent-foreground sm:h-9 dark:border-input dark:bg-input/30 dark:hover:bg-input/50 ${buttonLook}"
   >
     ${content}
