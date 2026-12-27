@@ -319,6 +319,10 @@ function start(content, world) {
 
     $('chosen').textContent = `${chosen ? nameOf(chosen) : words.all}, ${range()}`;
     $('clear').hidden = !chosen;
+    const address =
+      chosen?.key === 'from' && /^\d+(\.\d+){3}$|^[\da-f.]*:[\da-f:.]+$/i.test(chosen.id);
+    $('about').hidden = !address;
+    if (address) $('about').firstElementChild.href = `/addresses/${chosen.id}`;
     // Single addresses first; what is only added up says less.
     const counted = rows
       .filter((row) => countOf(row) > 0)

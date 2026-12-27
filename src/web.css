@@ -232,6 +232,9 @@
   .z-10 {
     z-index: 10;
   }
+  .-mx-2 {
+    margin-inline: calc(var(--spacing) * -2);
+  }
   .mx-auto {
     margin-inline: auto;
   }
@@ -477,8 +480,14 @@
   .gap-x-4 {
     column-gap: calc(var(--spacing) * 4);
   }
+  .gap-x-10 {
+    column-gap: calc(var(--spacing) * 10);
+  }
   .gap-y-1 {
     row-gap: var(--spacing);
+  }
+  .gap-y-3 {
+    row-gap: calc(var(--spacing) * 3);
   }
   :where(.divide-y > :not(:last-child)) {
     --tw-divide-y-reverse: 0;
@@ -1079,6 +1088,9 @@
     }
   }
   @media (width >= 40rem) {
+    .sm\:-mx-3 {
+      margin-inline: calc(var(--spacing) * -3);
+    }
     .sm\:flex {
       display: flex;
     }

@@ -192,7 +192,7 @@ test('logs are shown with their fields, and the search cannot leave its quotes',
   const search = new URLSearchParams({ query: 'blocked', hours: '6', text: 'a`} | b "c' });
   const { body } = await get(`/logs?${search}`);
   assert.match(body, /<th[^>]*>\s*Quelle\s*<\/th>/);
-  assert.match(body, /<td[^>]*whitespace-nowrap[^>]*>203\.0\.113\.7<\/td>/);
+  assert.match(body, /<td[^>]*whitespace-nowrap[^>]*><a[^>]*>203\.0\.113\.7<\/a><\/td>/);
   assert.ok(!body.includes(evil));
   assert.deepEqual(asked, [
     [
@@ -511,4 +511,56 @@ test('the own address is marked, as far as it was the own one at the time', asyn
     assert.equal(body.match(/eigene Adresse/g)?.length, 1, path);
     assert.ok(!body.includes('Niederlande'), path);
   }
+});
+
+test('an address leads to a page with everything about it', async (context) => {
+  const asked: string[] = [];
+  const get = await open(context, {
+    lists: true,
+    reports: [visits('203.0.113.7', '2001:db8::7', 'shop.example.org')],
+    series: async (logql, start) => {
+      asked.push(logql);
+      return logql.includes('203.0.113.7') ? [[start, 12]] : [];
+    },
+    lines: async (_, start, end, __, direction) => [
+      { time: direction === 'forward' ? start + 60 : end - 60, labels: {}, text: evil },
+    ],
+  });
+  const links = [...(await get('/')).body.matchAll(/href="(\/addresses\/[^"]+)"/g)];
+  assert.deepEqual(
+    links.map(([, href]) => href),
+    ['/addresses/203.0.113.7', '/addresses/2001:db8::7'],
+  );
+
+  const { status, body, headers } = await get('/addresses/203.0.113.7?days=1');
+  assert.equal(status, 200);
+  assert.doesNotMatch(headers.get('content-security-policy')!, /script-src/);
+  for (const text of [
+    'Niederlande, Example &lt;b&gt;Hosting&lt;/b&gt; B.V.',
+    '01.01., 08:01',
+    '02.01., 07:59',
+    'href="/logs?query=blocked&amp;hours=24&amp;text=203.0.113.7"',
+  ])
+    assert.ok(body.includes(text), text);
+  assert.equal(graphRows(body, 'Zeilen je Stunde')![0], '01.01., 08:00 – 01.01., 09:00 12');
+
+  // Own devices have a page as well, also if there is nothing about them.
+  const device = await get('/addresses/192.168.1.5');
+  assert.match(device.body, /Heimnetz[^]*Keine Abfrage hat in diesem Zeitraum/);
+
+  asked.length = 0;
+  for (const wrong of ['999.1.1.1', '1.2.3.4"', 'shop.example.org', 'fe80::1%25eth0', ''])
+    assert.equal((await get(`/addresses/${wrong}`)).status, 404, wrong);
+  assert.deepEqual(asked, []);
+});
+
+test('the page of an address names what failed, and needs the password', async (context) => {
+  const series = () => Promise.reject(new Error('Loki is away'));
+  const failing = await open(context, { series });
+  const { status, body } = await failing('/addresses/203.0.113.7');
+  assert.equal(status, 200);
+  assert.match(body, /„Geblockt“ konnte nicht abgefragt werden: Loki is away/);
+  assert.doesNotMatch(body, /Keine Abfrage hat/);
+  const closed = await open(context, { password: 'secret' });
+  assert.equal((await closed('/addresses/203.0.113.7')).status, 401);
 });

@@ -83,22 +83,16 @@ export async function countLines(loki: Loki, lines: string, window: Window): Pro
   return (await loki.query(totalQuery(lines, window), window.end))[0]?.value ?? 0;
 }
 
-/**
- * Runs one configured query with all its counts.
- * @param filter LogQL that leaves out known lines, or an empty text
- */
-export async function runQuery(
+/** Counts lines by the values of their fields, once for each grouping. */
+export async function readCounts(
   loki: Loki,
-  query: Query,
+  lines: string,
+  groupings: readonly Pick<Count, 'by'>[],
   window: Window,
   maxSeries: number,
-  filter = '',
-): Promise<QueryResult> {
-  const lines = filteredLines(query, filter);
-  const total = await countLines(loki, lines, window);
-  const known = filter ? (await countLines(loki, linesQuery(query), window)) - total : 0;
+): Promise<CountResult[]> {
   const counts: CountResult[] = [];
-  for (const count of query.count) {
+  for (const count of groupings) {
     const samples = await loki.query(countQuery(lines, count, window, maxSeries), window.end);
     const all = samples
       .map(({ labels, value }) => ({
@@ -114,6 +108,24 @@ export async function runQuery(
       truncated: samples.length >= maxSeries,
     });
   }
+  return counts;
+}
+
+/**
+ * Runs one configured query with all its counts.
+ * @param filter LogQL that leaves out known lines, or an empty text
+ */
+export async function runQuery(
+  loki: Loki,
+  query: Query,
+  window: Window,
+  maxSeries: number,
+  filter = '',
+): Promise<QueryResult> {
+  const lines = filteredLines(query, filter);
+  const total = await countLines(loki, lines, window);
+  const known = filter ? (await countLines(loki, linesQuery(query), window)) - total : 0;
+  const counts = await readCounts(loki, lines, query.count, window, maxSeries);
   return { name: query.name, window, total, known: Math.max(0, known), counts };
 }
 

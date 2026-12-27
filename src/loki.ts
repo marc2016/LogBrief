@@ -49,8 +49,14 @@ export interface Line {
 }
 
 export interface LokiLines {
-  /** The newest lines of a period, for looking at them. */
-  lines(logql: string, start: number, end: number, limit: number): Promise<Line[]>;
+  /** The newest lines of a period, or the oldest ones with `forward`; the newest come first. */
+  lines(
+    logql: string,
+    start: number,
+    end: number,
+    limit: number,
+    direction?: 'backward' | 'forward',
+  ): Promise<Line[]>;
 }
 
 const waits = [2_000, 10_000];
@@ -161,13 +167,13 @@ export function createLoki(
       return (await groups(logql, start, end, step))[0]?.points ?? [];
     },
 
-    async lines(logql, start, end, limit) {
+    async lines(logql, start, end, limit, direction = 'backward') {
       const answer = (await get('/loki/api/v1/query_range', {
         query: logql,
         start: String(start),
         end: String(end),
         limit: String(limit),
-        direction: 'backward',
+        direction,
       })) as {
         data?: {
           resultType?: string;

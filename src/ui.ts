@@ -187,6 +187,14 @@ export const linkButton = (href: string, content: Html | string) =>
     >${content}</a
   >`;
 
+/** A value that leads to more about it. */
+export const textLink = (href: string, text: string) =>
+  html`<a
+    href="${href}"
+    class="rounded-sm underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >${text}</a
+  >`;
+
 export const navLink = (href: string, name: Html | string, current: boolean) =>
   html`<a
     href="${href}"

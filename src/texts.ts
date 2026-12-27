@@ -96,6 +96,14 @@ const en = {
     found: (count: string) => `${count} lines`,
     notFound: 'This page does not exist.',
   },
+  address: {
+    about: 'All about this address',
+    first: 'First line',
+    last: 'Last line',
+    lastAt: (time: string) => `last ${time}`,
+    nothing: 'No query has a line with this address in this period.',
+    note: 'What Loki no longer keeps is missing. Known devices are not left out here.',
+  },
   map: {
     name: 'Map',
     title: 'Who connects from where to which service?',
@@ -383,6 +391,14 @@ const de: Texts = {
     newest: (count) => `Die neuesten ${count} Zeilen`,
     found: (count) => `${count} Zeilen`,
     notFound: 'Diese Seite gibt es nicht.',
+  },
+  address: {
+    about: 'Alles zu dieser Adresse',
+    first: 'Erste Zeile',
+    last: 'Letzte Zeile',
+    lastAt: (time) => `zuletzt ${time}`,
+    nothing: 'Keine Abfrage hat in diesem Zeitraum eine Zeile mit dieser Adresse.',
+    note: 'Was Loki nicht mehr aufbewahrt, fehlt. Bekannte Geräte sind hier nicht ausgelassen.',
   },
   map: {
     name: 'Karte',
