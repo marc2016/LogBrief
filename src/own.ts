@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
+import { blocklistIn } from './blocklist.ts';
 import { writeWhole } from './compare.ts';
 import { type Config, networkList } from './config.ts';
 import { type FindOrigin, originsIn } from './origins.ts';
@@ -70,8 +71,8 @@ export const watchOwnAddress = (config: Config, now: number, log: (message: stri
   updateOwnAddress(config, now, log, hour);
 
 /**
- * Says whose addresses are in logs since a time: the own ones, or their country and provider,
- * each as far as it is switched on.
+ * Says whose addresses are in logs since a time: the own ones, or their country and provider
+ * and whether they are known for attacks, each as far as it is switched on.
  */
 export function originsSince(config: Config, since: number): FindOrigin {
   const listed = networkList(config.own.addresses);
@@ -84,5 +85,9 @@ export function originsSince(config: Config, since: number): FindOrigin {
     (isListed(listed, address) ||
       (Object.hasOwn(earlier, address) && earlier[address]! + hour >= since));
   const find = config.origin.enabled ? originsIn(config.storage.directory) : () => undefined;
-  return (address) => (isOwn(address) ? { own: true } : find(address));
+  const isBad = config.blocklist.enabled ? blocklistIn(config.storage.directory) : () => false;
+  return (address) => {
+    if (isOwn(address)) return { own: true };
+    return isBad(address) ? { ...find(address), listed: true } : find(address);
+  };
 }

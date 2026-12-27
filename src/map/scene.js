@@ -86,7 +86,7 @@ export function prepare(connections) {
     byOrigin: join(rows, ['origin', 'service', 'kind']),
     byAddress: join(
       named.filter((row) => addresses.has(row.from)),
-      ['from', 'country', 'service', 'kind'],
+      ['from', 'country', 'listed', 'service', 'kind'],
     ),
   };
 }

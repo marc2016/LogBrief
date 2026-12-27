@@ -6,6 +6,7 @@ import {
   draftReport,
   failureReport,
   finishReport,
+  originsOf,
   renderText,
   reportTitle,
   summaryForClaude,
@@ -140,4 +141,58 @@ test('says when no logs arrive', () => {
   const report = failureReport(config, end, window, 'empty', []);
   assert.equal(reportTitle(report), 'LogBrief: Kein Bericht möglich');
   assert.match(renderText(report), /^Es kommen keine Logs an/);
+});
+
+test('listed addresses that got through are named, however rare', () => {
+  const visits = parseConfig(`
+source: { url: 'http://loki:3100' }
+queries:
+  - name: npm-visits
+    title: Zugriffe
+    logql: '{job="npm"}'
+    labels: [host, client]
+    count: [{ by: [client] }, { by: [host, client], top: 1 }]
+  - name: npm-refused
+    logql: '{job="npm"}'
+    labels: [host, client]
+    count: [{ by: [client] }]
+field_names: { host: Dienst, client: Von }
+claude: { language: de }
+`);
+  const rows: [string[], number][] = [
+    [['cloud.example.org', '203.0.113.1'], 90],
+    [['nas.example.org', '203.0.113.7'], 1],
+  ];
+  const clients = result('', ['client'], [['203.0.113.1'], 90], [['203.0.113.7'], 1]).counts;
+  const found = [
+    {
+      ...result('npm-visits', ['host', 'client'], ...rows),
+      counts: [...clients, ...result('', ['host', 'client'], ...rows).counts],
+    },
+    { ...result('npm-refused', ['client']), counts: clients },
+  ];
+  const compared = found.map((one) => compare(one, undefined, 0));
+  const find = (address: string) => (address === '203.0.113.7' ? { listed: true } : undefined);
+  const made = draftReport(visits, end, window, compared, [], find);
+  assert.deepEqual(
+    made.gotThrough!.map(({ title, fields }) => ({ title, fields })),
+    [
+      {
+        title: 'Zugriffe',
+        fields: [
+          ['Dienst', 'nas.example.org'],
+          ['Von', '203.0.113.7'],
+        ],
+      },
+    ],
+  );
+  made.origins = originsOf(made, find);
+  const report = finishReport(made, fine as never);
+  assert.equal(report.status, 'ok');
+  assert.match(
+    renderText(report),
+    /Durchgekommen trotz Angreiferliste: Zugriffe\n- Dienst nas\.example\.org, Von 203\.0\.113\.7 \[auf Angreiferliste\] \(1×\)/,
+  );
+  const summary = summaryForClaude(made) as { reached_from_blocklist: unknown[] };
+  assert.equal(summary.reached_from_blocklist.length, 1);
 });

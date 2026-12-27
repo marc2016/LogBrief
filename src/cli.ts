@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { createAlertWatch } from './alerts.ts';
+import { updateBlocklist, watchBlocklist } from './blocklist.ts';
 import { claudeCode } from './claude-code.ts';
 import { type Config, ConfigError } from './config.ts';
 import { channelsOf } from './delivery.ts';
@@ -101,6 +102,7 @@ async function stayRunning(settings: Settings): Promise<void> {
     if (config.claude.enabled && secrets.claude)
       claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
     if (config.origin.enabled) void updateOrigins(config.storage.directory, log);
+    if (config.blocklist.enabled) void updateBlocklist(config.storage.directory, log);
     void watchOwnAddress(config, now(), log);
     const watched = { ...options, loki: impatient() };
     const watchLogs = createLogWatch(watched);
@@ -114,6 +116,7 @@ async function stayRunning(settings: Settings): Promise<void> {
       run: (at) => run({ ...options, now: at }),
       check: async (at) => {
         if (config.origin.enabled) void watchOrigins(config.storage.directory, log);
+        if (config.blocklist.enabled) void watchBlocklist(config.storage.directory, log);
         await watchOwnAddress(config, at, log);
         // Without logs there is nothing new to find, and the message about that is enough.
         if (await watchLogs(at)) await watchAlerts(at);

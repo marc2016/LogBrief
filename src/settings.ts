@@ -137,6 +137,7 @@ export const sections = {
         { path: 'privacy.keep', kind: 'list' },
         { path: 'origin.enabled', kind: 'switch' },
         { path: 'origin.claude', kind: 'switch' },
+        { path: 'blocklist.enabled', kind: 'switch' },
         { path: 'own.detect', kind: 'switch' },
         { path: 'own.addresses', kind: 'list' },
       ],

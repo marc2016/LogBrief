@@ -16,6 +16,7 @@ import {
   temporary,
   type FakeLoki,
   noSeries,
+  placeBlocklist,
   placeLists,
 } from './helpers.ts';
 
@@ -57,6 +58,7 @@ queries:
   - { name: blocked, logql: '{job="fw"} |= "DROP"', labels: [src], count: [{ by: [src] }] }
 storage: { directory: ${join(directory, 'data')} }
 ${more.includes('origin:') ? '' : 'origin: { enabled: false }'}
+${more.includes('blocklist:') ? '' : 'blocklist: { enabled: false }'}
 ${more.includes('own:') ? '' : 'own: { detect: false }'}
 delivery: { file: { directory: ${join(directory, 'sent')} } }
 ${more}`);
@@ -109,6 +111,20 @@ test('the report has the origin of an address, and Claude only if wanted', async
     assert.equal(call!.input.includes('Netherlands'), wanted);
     assert.ok(!call!.input.includes('203.0.113.7'));
   }
+});
+
+test('Claude learns that an address is on the blocklist, but not which one', async () => {
+  const { directory, claude, options, config } = setUp('blocklist: {}');
+  placeBlocklist(config.storage.directory, '203.0.113.7');
+  const { report } = await runOnce(options(start, lokiWith(['443'])));
+  assert.deepEqual(report.origins, { '203.0.113.7': { listed: true } });
+  assert.deepEqual(report.gotThrough, [], 'the firewall blocked it');
+  assert.equal(report.status, 'ok');
+  const text = readFileSync(join(directory, 'sent', '2026-01-02_0600.txt'), 'utf8');
+  assert.match(text, /- 203\.0\.113\.7 \[on a blocklist\] \(5×\)/);
+  const [call] = claude.calls();
+  assert.match(call!.input, /"src \(blocklist\)": ?"yes"/);
+  assert.ok(!call!.input.includes('203.0.113.7'));
 });
 
 test('the own address is marked, and Claude knows it without seeing it', async (t) => {

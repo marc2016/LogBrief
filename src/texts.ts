@@ -59,6 +59,14 @@ const en = {
   ownAddress: 'own address',
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
+  listed: 'on a blocklist',
+  gotThrough: 'Got through from a blocklist',
+  gotThroughNote:
+    'Often these are only scanners that look at a start page. Look closer at services that nobody else uses from outside.',
+  noBlocklist: 'Known attackers are not marked',
+  blocklistFailed: (reason: string) =>
+    `The list for that could not be downloaded from GitHub: ${reason}. ` +
+    'LogBrief tries again every 15 minutes.',
   noOrigins: 'Country and provider are missing',
   originsFailed: (reason: string) =>
     `The lists for them could not be downloaded from GitHub: ${reason}. ` +
@@ -104,7 +112,7 @@ const en = {
       globe:
         'Drag to turn the globe, tap a country to pick it. The dots fly from where they come to your home. Those from the home network circle around it.',
       flow: 'Origins on the left, services on the right. What the firewall blocks ends in the middle. Small numbers are drawn wider than they are, so that they can be seen.',
-      net: 'Each circle is an address and can be moved. Whoever tries many services stands out by many red lines. The most frequent addresses are shown.',
+      net: 'Each circle is an address and can be moved. Whoever tries many services stands out by many red lines. The most frequent addresses are shown, those on a blocklist with an exclamation mark.',
     },
     kinds: { reached: 'Reached', refused: 'Refused', blocked: 'Blocked' },
     kindsLong: {
@@ -248,6 +256,10 @@ const en = {
       'privacy.keep': ['Never hide', 'One address or network in each line'],
       'origin.enabled': ['Show country and provider next to public addresses'],
       'origin.claude': ['Tell Claude country and provider, without the address'],
+      'blocklist.enabled': [
+        'Mark addresses of known attackers',
+        'From a public list that is searched locally',
+      ],
       'own.detect': ['Find and mark the own public address', 'Asks api.ipify.org once an hour'],
       'own.addresses': [
         'More own addresses',
@@ -342,6 +354,14 @@ const de: Texts = {
   ownAddress: 'eigene Adresse',
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
+  listed: 'auf Angreiferliste',
+  gotThrough: 'Durchgekommen trotz Angreiferliste',
+  gotThroughNote:
+    'Oft sind das nur Scanner, die sich eine Startseite ansehen. Genauer hinsehen lohnt sich bei Diensten, die sonst niemand von außen nutzt.',
+  noBlocklist: 'Bekannte Angreifer werden nicht markiert',
+  blocklistFailed: (reason) =>
+    `Die Liste dafür konnte nicht von GitHub geladen werden: ${reason}. ` +
+    'LogBrief versucht es alle 15 Minuten wieder.',
   noOrigins: 'Land und Anbieter fehlen',
   originsFailed: (reason) =>
     `Die Listen dafür konnten nicht von GitHub geladen werden: ${reason}. ` +
@@ -392,7 +412,7 @@ const de: Texts = {
       globe:
         'Ziehen dreht die Kugel, ein Tipp auf ein Land wählt es aus. Die Punkte fliegen vom Herkunftsland zu dir nach Hause. Was aus dem Heimnetz kommt, kreist darum.',
       flow: 'Links die Herkunft, rechts die Dienste. Was die Firewall blockt, endet in der Mitte. Kleine Mengen sind breiter gezeichnet, als sie sind, damit man sie sieht.',
-      net: 'Jeder Kreis ist eine Adresse und lässt sich verschieben. Wer viele Dienste durchprobiert, fällt durch viele rote Linien auf. Zu sehen sind die häufigsten Adressen.',
+      net: 'Jeder Kreis ist eine Adresse und lässt sich verschieben. Wer viele Dienste durchprobiert, fällt durch viele rote Linien auf. Zu sehen sind die häufigsten Adressen, die von der Angreiferliste mit Ausrufezeichen.',
     },
     kinds: { reached: 'Zugriff', refused: 'Abgewiesen', blocked: 'Geblockt' },
     kindsLong: {
@@ -531,6 +551,10 @@ const de: Texts = {
       'privacy.keep': ['Nie verbergen', 'Eine Adresse oder ein Netz je Zeile'],
       'origin.enabled': ['Land und Anbieter neben öffentlichen Adressen zeigen'],
       'origin.claude': ['Claude Land und Anbieter nennen, ohne die Adresse'],
+      'blocklist.enabled': [
+        'Adressen bekannter Angreifer kennzeichnen',
+        'Aus einer öffentlichen Liste, die LogBrief selbst durchsucht',
+      ],
       'own.detect': [
         'Eigene öffentliche Adresse herausfinden und kennzeichnen',
         'Fragt einmal je Stunde api.ipify.org',

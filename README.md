@@ -120,6 +120,7 @@ report at once.
 | `services`    | The service behind a domain, where it is not recognised                               |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list  |
 | `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
+| `blocklist`   | Marking addresses that are known for attacks (`enabled`)                              |
 | `own`         | Finding and marking your own public address (`detect`), further ones (`addresses`)    |
 | `claude`      | Model, language of the report (`de`, `en`) and hints about your network               |
 | `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                       |
@@ -146,6 +147,27 @@ Nobody is told which addresses you look up. The lists come from
 The country is an estimate, and with a VPN it is that of the VPN. Claude gets neither, unless you
 set `origin.claude: true`; the address itself stays hidden then as well.
 `origin.enabled: false` turns all of it off.
+
+### Known attackers
+
+Public addresses that are known for attacks are marked with `auf Angreiferliste` or
+`on a blocklist` in reports, messages, logs and on the map. The report also names in a place of its
+own which of them got through to a service: these are the queries that the [map](#map) knows as
+`reached`.
+
+The list is [IPsum](https://github.com/stamparm/ipsum) (public domain), with the addresses that are
+on at least three of more than 30 public lists. LogBrief searches it itself and tells nobody which
+addresses you look up. It comes with the image and is renewed from GitHub once a day. If that is not
+possible for 14 days, nothing is marked any more, because addresses change hands; the start page then
+says so.
+
+- A mark is a hint, no proof. Harmless scanners of research projects are on the list as well, and
+  somebody may have got the address of an earlier attacker.
+- There are only IPv4 addresses on it.
+- Marks alone cause no message during the day and do not change the status of a report. Scanners
+  reach every public service many times a day.
+- Claude is told that a placeholder stands for a listed address, but not the address.
+- `blocklist.enabled: false` turns it off.
 
 ### Your own address
 
