@@ -6,11 +6,13 @@ import type { Config, Secrets } from './config.ts';
 import { type Delivered, deliver } from './delivery.ts';
 import { knownFilter } from './known.ts';
 import type { Loki, LokiSeries } from './loki.ts';
+import { originsIn, updateOrigins } from './origins.ts';
 import { createPrivacy } from './privacy.ts';
 import {
   draftReport,
   failureReport,
   finishReport,
+  originsOf,
   outageText,
   type QueryFailure,
   type Report,
@@ -147,11 +149,15 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const start = Math.min(...results.map((result) => result.window.start));
   const draft = draftReport(config, now, { start, end: now }, compared, failures);
   draft.problems.unshift(...problems);
+  if (config.origin.enabled) {
+    await updateOrigins(config.storage.directory, log);
+    draft.origins = originsOf(draft, originsIn(config.storage.directory));
+  }
 
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      rating = await rate(summaryForClaude(draft), {
+      rating = await rate(summaryForClaude(draft, config.origin.claude), {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),

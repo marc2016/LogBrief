@@ -14,6 +14,7 @@ import { clean } from './clean.ts';
 import { queryFields } from './config.ts';
 import { Html, html } from './html.ts';
 import type { Loki, LokiLines, LokiSeries } from './loki.ts';
+import { type FindOrigin, originsIn, originText } from './origins.ts';
 import {
   formatters,
   type Notable,
@@ -139,12 +140,23 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
+  // Looked up when a page is shown, so that older reports and the logs have it as well.
+  const findOrigin: FindOrigin = (address) =>
+    config.origin.enabled ? originsIn(directory)(address) : undefined;
+
   /** Short values such as addresses stay on one line, long ones may break anywhere. */
-  const valueCell = (value: string, after: Html | false = false) =>
-    ui.tableCell(
-      html`${value || '–'}${after}`,
+  const valueCell = (value: string, after: Html | false = false) => {
+    const origin = findOrigin(value);
+    return ui.tableCell(
+      html`${value || '–'}${after}${
+        origin &&
+        html`<span class="block text-xs whitespace-normal text-muted-foreground"
+          >${originText(origin, language)}</span
+        >`
+      }`,
       value.length <= 40 ? 'whitespace-nowrap' : 'min-w-48 wrap-anywhere',
     );
+  };
 
   const namesOf = (entries: ReportEntry[]) => [
     ...new Set(entries.flatMap(({ fields }) => fields.map(([name]) => name))),

@@ -1,0 +1,5 @@
+- [x] 1.1 Download the lists and look up addresses, with tests
+- [x] 1.2 Settings in the file and in the web interface
+- [x] 2.1 Country and provider in reports and messages, and for Claude only if wanted
+- [x] 2.2 Country and provider in the web interface
+- [x] 2.3 README

@@ -9,7 +9,15 @@ import { failureReport } from '../src/report.ts';
 import { type RunOptions, runOnce } from '../src/run.ts';
 import { missedRun, Runs, serve } from '../src/serve.ts';
 import { listReports, saveReport } from '../src/storage.ts';
-import { answered, fakeClaude, fine, temporary, type FakeLoki, noSeries } from './helpers.ts';
+import {
+  answered,
+  fakeClaude,
+  fine,
+  temporary,
+  type FakeLoki,
+  noSeries,
+  placeLists,
+} from './helpers.ts';
 
 const secrets: Secrets = {
   claude: { variable: 'ANTHROPIC_API_KEY', value: 'k' },
@@ -48,6 +56,7 @@ queries:
   - { name: forwards, logql: '{job="fw"} |= "FORWARDFW"', labels: [dpt], count: [{ by: [dpt], new: alert }] }
   - { name: blocked, logql: '{job="fw"} |= "DROP"', labels: [src], count: [{ by: [src] }] }
 storage: { directory: ${join(directory, 'data')} }
+${more.includes('origin:') ? '' : 'origin: { enabled: false }'}
 delivery: { file: { directory: ${join(directory, 'sent')} } }
 ${more}`);
   const claude = fakeClaude(answered(fine));
@@ -85,6 +94,20 @@ test('from the first run to a new opening', async () => {
 
   const third = await runOnce(options(start + 2 * day, lokiWith(['443', '22'])));
   assert.equal(third.report.status, 'ok');
+});
+
+test('the report has the origin of an address, and Claude only if wanted', async () => {
+  for (const wanted of [false, true]) {
+    const { directory, claude, options, config } = setUp(`origin: { claude: ${wanted} }`);
+    placeLists(config.storage.directory);
+    const { report } = await runOnce(options(start, lokiWith(['443'])));
+    assert.deepEqual(Object.keys(report.origins!), ['203.0.113.7']);
+    const text = readFileSync(join(directory, 'sent', '2026-01-02_0600.txt'), 'utf8');
+    assert.match(text, /- 203\.0\.113\.7 \[Netherlands, Example <b>Hosting<\/b> B\.V\.\] \(5×\)/);
+    const [call] = claude.calls();
+    assert.equal(call!.input.includes('Netherlands'), wanted);
+    assert.ok(!call!.input.includes('203.0.113.7'));
+  }
 });
 
 test('what could not be sent is new again in the next run', async () => {
