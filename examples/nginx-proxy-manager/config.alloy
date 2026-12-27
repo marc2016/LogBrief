@@ -1,0 +1,20 @@
+// Runs next to Nginx Proxy Manager: reads its access logs and delivers them to the Alloy on
+// the machine with Loki, which has receiver.alloy.
+
+loki.source.file "npm" {
+  targets = [{
+    __path__ = "/npm-logs/{proxy-host,stream}-*_access.log",
+  }]
+  file_match {
+    enabled = true
+  }
+  forward_to = [loki.write.receiver.receiver]
+}
+
+loki.write "receiver" {
+  endpoint {
+    url = sys.env("RECEIVER") + "/loki/api/v1/push"
+    // Try for as long as it takes, so that nothing is lost while the other machine is off.
+    max_backoff_retries = 0
+  }
+}

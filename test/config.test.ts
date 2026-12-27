@@ -39,6 +39,7 @@ test('the example configurations are valid', () => {
     'config.example.yaml',
     'examples/ipfire/config.example.yaml',
     'examples/generic/config.example.yaml',
+    'examples/nginx-proxy-manager/config.example.yaml',
   ];
   for (const file of files) {
     const config = parseConfig(readFileSync(file, 'utf8'));
