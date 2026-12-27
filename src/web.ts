@@ -1,6 +1,7 @@
 // A small web interface: the last report, older ones, the logs and the settings. It changes
-// nothing but the settings, and starts reports. Everything from logs is escaped, and the pages
-// allow no scripts, except for the map, which allows only those of LogBrief.
+// nothing but the settings, starts reports and has Claude answer questions. Everything from logs
+// is escaped, and the pages allow no scripts, except for the map, which allows only those of
+// LogBrief.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
@@ -12,6 +13,7 @@ import {
 } from 'node:http';
 import { clean } from './clean.ts';
 import { queryFields } from './config.ts';
+import { reportName } from './delivery.ts';
 import { connectionsOf, readConnections } from './connections.ts';
 import { Html, html } from './html.ts';
 import type { Loki, LokiGroups, LokiLines, LokiSeries } from './loki.ts';
@@ -19,6 +21,7 @@ import { mapData, mapFiles, mapPolicy, mapView } from './map-page.ts';
 import { readLogo } from './logos.ts';
 import { type FindOrigin, originsFailure, originText } from './origins.ts';
 import { originsSince } from './own.ts';
+import { askedLately, longestQuestion, type Questions } from './questions.ts';
 import {
   formatters,
   type Notable,
@@ -38,6 +41,7 @@ import {
   earlierTotals,
   listReports,
   loadAlerts,
+  loadQuestions,
   loadOutage,
   readReport,
 } from './storage.ts';
@@ -57,6 +61,11 @@ export interface WebOptions {
   loki: Loki & LokiGroups & LokiLines & LokiSeries;
   /** Without it there is no button to start a report. */
   runs?: Pick<Runs, 'busy' | 'request'>;
+  /** Without it nobody can ask Claude. */
+  questions?: Questions;
+  log?: (message: string) => void;
+  /** Other than in the tests, the real one is used. */
+  claudeCommand?: string;
   now?: () => number;
 }
 
@@ -90,7 +99,8 @@ async function readForm(request: IncomingMessage): Promise<URLSearchParams | und
 }
 
 /** Answers the requests with the settings as they are now. */
-export function createHandler({ settings, loki, runs, now }: WebOptions): RequestListener {
+export function createHandler(options: WebOptions): RequestListener {
+  const { settings, loki, runs, questions, now } = options;
   const { config, secrets } = settings;
   const password = secrets.web?.password;
   const { language } = config.claude;
@@ -342,7 +352,80 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     </div>`;
   }
 
-  function reportView(report: Report, note?: string, action: Html | false = false): Html {
+  /** The questions about a report with their answers, and the form for another one. */
+  function questionsView(report: Report, reloading: boolean): Html | false {
+    const name = reportName(report);
+    const asked = loadQuestions(directory, name);
+    const open = questions?.open;
+    const limit = config.claude.questions_per_day;
+    const canAsk = questions && secrets.claude && limit > 0 && report.sections.length > 0;
+    if (!canAsk && asked.length === 0) return false;
+    const entry = (question: string, content: Html) =>
+      html`<li class="grid gap-2 text-sm">
+        <h3 class="text-base leading-snug font-medium wrap-anywhere">${question}</h3>
+        ${content}
+      </li>`;
+    const answering = html`<p class="flex items-center gap-2 font-medium" role="status">
+      ${ui.icon('loader-circle', 'size-4 motion-safe:animate-spin')}${w.answering}
+    </p>`;
+    // A page that reloads itself would lose what somebody types.
+    const form = () => {
+      if (askedLately(directory, clock()) >= limit)
+        return html`<p class="text-sm text-muted-foreground">${w.enoughAsked(number(limit))}</p>`;
+      return html`<form method="post" action="/ask" class="grid gap-3">
+        <input type="hidden" name="token" value="${token}" />
+        <input type="hidden" name="report" value="${name}" />
+        <div class="grid items-end gap-4 sm:grid-cols-[1fr_auto]">
+          ${ui.label(
+            w.question,
+            html`<input
+              name="question"
+              required
+              maxlength="${String(longestQuestion)}"
+              placeholder="${w.questionExample}"
+              autocomplete="off"
+              class="${ui.field}"
+            />`,
+          )}
+          ${ui.button(w.send)}
+        </div>
+        <p class="text-sm text-muted-foreground">${w.askNote}</p>
+      </form>`;
+    };
+    const here = open?.name === name;
+    return html`<div id="questions">
+      ${ui.card(
+        html`${ui.cardHeader(w.ask)}
+        ${ui.cardContent(
+          html`${
+            (asked.length > 0 || here) &&
+            html`<ol class="grid gap-6">
+              ${asked.map((one) =>
+                entry(
+                  one.question,
+                  one.answer
+                    ? html`${one.answer.map((text) => html`<p class="wrap-anywhere">${text}</p>`)}`
+                    : html`<p class="wrap-anywhere text-muted-foreground">
+                        ${w.unanswered(one.failed ?? '–')}
+                      </p>`,
+                ),
+              )}
+              ${here && entry(open.question, answering)}
+            </ol>`
+          }
+          ${canAsk && !here && (open ? html`<p class="text-sm text-muted-foreground">${w.answeringOther}</p>` : !reloading && form())}`,
+          'grid gap-6',
+        )}`,
+      )}
+    </div>`;
+  }
+
+  function reportView(
+    report: Report,
+    note?: string,
+    action: Html | false = false,
+    reloading = false,
+  ): Html {
     const { rating } = report;
     // Looked up when the page is shown, so that older reports have it as well.
     const findOrigin = originsSince(config, report.window.start);
@@ -412,7 +495,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         )}`,
       )
     }
-    ${notable(t.firstRun, 'info', report.baseline, findOrigin)}
+    ${questionsView(report, reloading)} ${notable(t.firstRun, 'info', report.baseline, findOrigin)}
     ${
       report.sections.length > 0 &&
       html`<div class="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3 sm:gap-6">
@@ -439,6 +522,28 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         findOrigin,
       ),
     )}`;
+  }
+
+  const isAnswering = (report: Report) => questions?.open?.name === reportName(report);
+
+  /** Starts to answer a sent question, and returns the page on which the answer appears. */
+  function ask(form: URLSearchParams): string {
+    const name = form.get('report') ?? '';
+    const report = readReport(directory, name);
+    if (!report) return '/';
+    if (questions && secrets.claude && report.sections.length > 0)
+      questions.ask({
+        config,
+        secret: secrets.claude,
+        loki,
+        name,
+        report,
+        question: form.get('question') ?? '',
+        now: clock(),
+        log: options.log ?? (() => {}),
+        claudeCommand: options.claudeCommand,
+      });
+    return `/reports/${name}#questions`;
   }
 
   function reports(): Html {
@@ -611,7 +716,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         path,
         html`${settingsPages.waiting()}${warning || ''}${noOrigins || ''}${newSince}${
           report
-            ? reportView(report, next, starter(busy))
+            ? reportView(report, next, starter(busy), busy)
             : ui.card(
                 ui.cardContent(
                   html`<p>${w.noReport} ${next}</p>
@@ -620,7 +725,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
                 ),
               )
         }`,
-        busy,
+        busy || (report && isAnswering(report)),
       );
     }
     const settingsPage = settingsPages.show(path, url.searchParams.has('saved'));
@@ -634,7 +739,12 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const name = /^\/reports\/([\d_-]+)$/.exec(path)?.[1];
     const report = name && readReport(directory, name);
     if (!report) throw new NotFound();
-    return page(w.reportOf(time(report.created)), '/reports', reportView(report));
+    return page(
+      w.reportOf(time(report.created)),
+      '/reports',
+      reportView(report),
+      isAnswering(report),
+    );
   }
 
   let kept: { time: number; data: Promise<string> } | undefined;
@@ -687,8 +797,10 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     };
     const address = request.url ?? '';
     const starting = runs && address === '/run';
+    const asking = questions && address === '/ask';
     const sent =
-      request.method === 'POST' && (starting || (password && settingsPages.takes(address)));
+      request.method === 'POST' &&
+      (starting || asking || (password && settingsPages.takes(address)));
     if (!sent && request.method !== 'GET' && request.method !== 'HEAD') {
       response.setHeader('allow', 'GET, HEAD');
       return send(405, 'text/plain', 'Only GET');
@@ -704,6 +816,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
         return send(403, 'text/html', page('403', '', message(w.outdated)).text);
       let location = '/';
       if (starting) runs.request(clock());
+      else if (asking) location = ask(form);
       else {
         const result = await settingsPages.take(address, form);
         if ('content' in result)

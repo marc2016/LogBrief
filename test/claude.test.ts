@@ -11,6 +11,7 @@ const config = {
   language: 'de' as const,
   hints: 'Das NAS ist 192.168.1.5',
   timeout_seconds: 10,
+  questions_per_day: 20,
 };
 const secret = { variable: 'ANTHROPIC_API_KEY' as const, value: 'sk-secret' };
 const privacy = () => createPrivacy({ replace: 'all', keep: [] });

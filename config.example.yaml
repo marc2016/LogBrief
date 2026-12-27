@@ -101,6 +101,7 @@ claude:
   language: de # de or en, for the whole report
   hints: |
     myapp ist ein Webdienst im Heimnetz.
+  # questions_per_day: 20    # questions about reports in the web interface, 0: none
 
 # Any number of ways, all optional. Without one, the reports are only in the web interface.
 delivery:

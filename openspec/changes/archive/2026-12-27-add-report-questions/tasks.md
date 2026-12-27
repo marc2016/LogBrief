@@ -1,0 +1,5 @@
+- [x] 1.1 Counts over time and the question for Claude, with tests
+- [x] 1.2 Keeping the answers and the limit, with tests
+- [x] 2.1 Field and answers in the web interface, with tests
+- [x] 2.2 The limit in the file and in the settings
+- [x] 2.3 README

@@ -75,7 +75,7 @@ export interface QueryFailure {
 
 type Draft = Omit<Report, 'kind' | 'note' | 'status' | 'headline' | 'rating'>;
 
-const countTitle = (config: Config, count: { by: string[]; title?: string | undefined }) =>
+export const countTitle = (config: Config, count: { by: string[]; title?: string | undefined }) =>
   count.title ?? count.by.map((field) => config.field_names[field] ?? field).join(', ');
 
 /** Everything but the rating. */

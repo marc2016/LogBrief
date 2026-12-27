@@ -92,6 +92,18 @@ const en = {
     newest: (count: string) => `The newest ${count} lines`,
     found: (count: string) => `${count} lines`,
     notFound: 'This page does not exist.',
+    ask: 'Ask Claude',
+    askNote:
+      'Claude gets the numbers of this report and how they spread over the period, but no log lines. ' +
+      'Each question uses some of your subscription or API credit.',
+    question: 'Your question',
+    questionExample: 'What was that at three o’clock last night?',
+    send: 'Ask',
+    answering: 'Claude is answering. The answer appears here.',
+    answeringOther:
+      'Claude is answering a question about another report. Please reload in a moment.',
+    unanswered: (reason: string) => `There was no answer: ${reason}`,
+    enoughAsked: (count: string) => `The limit of ${count} questions within 24 hours is reached.`,
   },
   map: {
     name: 'Map',
@@ -215,6 +227,7 @@ const en = {
       'claude.language': ['Language', 'For the reports and this web interface'],
       'claude.hints': ['Hints for Claude', 'What is normal in your network'],
       'claude.timeout_seconds': ['Longest wait for Claude, in seconds'],
+      'claude.questions_per_day': ['Questions within 24 hours', '0: no questions'],
       'schedule.time': ['Time'],
       'schedule.period': ['Period', 'Hours or days, such as 24h or 7d'],
       'schedule.timezone': ['Time zone', 'Such as Europe/Berlin'],
@@ -372,6 +385,18 @@ const de: Texts = {
     newest: (count) => `Die neuesten ${count} Zeilen`,
     found: (count) => `${count} Zeilen`,
     notFound: 'Diese Seite gibt es nicht.',
+    ask: 'Claude fragen',
+    askNote:
+      'Claude bekommt die Zahlen dieses Berichts und ihre Verteilung über den Zeitraum, aber keine Logzeilen. ' +
+      'Jede Frage verbraucht etwas von deinem Abo oder API-Guthaben.',
+    question: 'Deine Frage',
+    questionExample: 'Was war da heute Nacht um drei?',
+    send: 'Fragen',
+    answering: 'Claude antwortet gerade. Die Antwort erscheint hier.',
+    answeringOther:
+      'Claude beantwortet gerade eine Frage zu einem anderen Bericht. Bitte lade gleich neu.',
+    unanswered: (reason) => `Es gab keine Antwort: ${reason}`,
+    enoughAsked: (count) => `Die Grenze von ${count} Fragen in 24 Stunden ist erreicht.`,
   },
   map: {
     name: 'Karte',
@@ -490,6 +515,7 @@ const de: Texts = {
       'claude.language': ['Sprache', 'Für die Berichte und diese Web-Oberfläche'],
       'claude.hints': ['Hinweise für Claude', 'Was in deinem Netz normal ist'],
       'claude.timeout_seconds': ['Höchstens auf Claude warten, in Sekunden'],
+      'claude.questions_per_day': ['Fragen in 24 Stunden', '0: keine Fragen'],
       'schedule.time': ['Uhrzeit'],
       'schedule.period': ['Zeitraum', 'Stunden oder Tage, zum Beispiel 24h oder 7d'],
       'schedule.timezone': ['Zeitzone', 'Zum Beispiel Europe/Berlin'],

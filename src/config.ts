@@ -217,6 +217,8 @@ const schema = z
         language: z.enum(['de', 'en']).default('en'),
         hints: z.string().trim().default(''),
         timeout_seconds: z.int().min(10).max(3_600).default(300),
+        // How many questions about reports the web interface takes within 24 hours.
+        questions_per_day: z.int().min(0).max(1_000).default(20),
       })
       .prefault({}),
     // Every way is optional. A section with only comments in it counts as empty.
