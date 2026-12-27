@@ -1,0 +1,4 @@
+- [x] 1.1 Download, check and keep logos, with tests
+- [x] 1.2 Setting in the file and in the web interface
+- [x] 2.1 Own logos in reports, logs and on the map
+- [x] 2.2 README

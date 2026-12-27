@@ -51,12 +51,14 @@ export function groupNames(regex: string): string[] {
 
 const text = z.string().trim().min(1);
 const field = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'must be a label name such as src');
-const httpUrl = z
-  .url({ protocol: /^https?$/, error: 'must be an address such as http://loki:3100' })
-  .refine((url) => !URL.canParse(url) || new URL(url).username === '', {
-    error: 'must not contain credentials, they belong in .env',
-  })
-  .transform((url) => url.replace(/\/+$/, ''));
+const webAddress = (example: string) =>
+  z
+    .url({ protocol: /^https?$/, error: `must be an address such as ${example}` })
+    .refine((url) => !URL.canParse(url) || new URL(url).username === '', {
+      error: 'must not contain credentials, they belong in .env',
+    });
+const httpUrl = webAddress('http://loki:3100').transform((url) => url.replace(/\/+$/, ''));
+const serviceName = text.pipe(z.string().max(60));
 const network = z
   .string()
   .refine(isNetwork, 'must be an IP address or a network such as 192.168.0.0/16');
@@ -158,8 +160,24 @@ const schema = z
       )
       .default([]),
     // The services behind domains, such as cloud.example.org: Nextcloud. "-" stands for none.
+    // The logo is the address of a picture, which LogBrief downloads once.
     services: z
-      .record(text, text.pipe(z.string().max(60)))
+      .record(
+        text,
+        z.union(
+          [
+            serviceName,
+            z.strictObject({
+              name: serviceName.optional(),
+              logo: webAddress('https://example.org/logo.png').max(2_000),
+            }),
+          ],
+          {
+            error:
+              'must be a name, or have a logo with an address such as https://example.org/logo.png',
+          },
+        ),
+      )
       .nullish()
       .transform((services) => services ?? {}),
     privacy: z

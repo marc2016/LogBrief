@@ -171,7 +171,11 @@ export class Brush {
     const { g, colours } = this;
     const firewall = id === FIREWALL;
     const logo = this.look.logo(id);
-    if (logo) return g.drawImage(logo, x - size / 2, y - size / 2, size, size);
+    if (logo) {
+      const scale = size / Math.max(logo.naturalWidth, logo.naturalHeight);
+      const [width, height] = [logo.naturalWidth * scale, logo.naturalHeight * scale];
+      return g.drawImage(logo, x - width / 2, y - height / 2, width, height);
+    }
     g.beginPath();
     g.roundRect(x - size / 2, y - size / 2, size, size, size * 0.24);
     g.fillStyle = firewall ? colours.ink : colours.card;

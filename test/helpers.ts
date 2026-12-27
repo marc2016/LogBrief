@@ -149,3 +149,12 @@ export function placeLists(directory: string): void {
   writeFileSync(join(directory, 'origins', 'user-country.mmdb'), countryList);
   writeFileSync(join(directory, 'origins', 'iptoasn-asn.mmdb'), providerList);
 }
+
+/** The smallest pictures; the second one would run a script if it were a page. */
+export const pictures = {
+  png: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+  svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script>alert(1)</script></svg>',
+};

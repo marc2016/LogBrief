@@ -1,10 +1,12 @@
 // Says which service a domain such as cloud.example.org stands for. Well-known ones are
 // recognised by their name in it, the others can be set.
 import { readFileSync } from 'node:fs';
+import type { Config } from './config.ts';
+import { hasLogo, logoName } from './logos.ts';
 
 export interface Service {
   name: string;
-  /** The name of its logo, if LogBrief has one. */
+  /** Its logo below /logos/, if LogBrief has one. */
   logo?: string | undefined;
 }
 
@@ -178,7 +180,8 @@ const plain = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''
 
 const byName = new Map<string, Service>();
 for (const [name, logo, ...others] of catalog)
-  for (const one of [name, ...others]) byName.set(plain(one), { name, ...(logo && { logo }) });
+  for (const one of [name, ...others])
+    byName.set(plain(one), { name, ...(logo && { logo: `${logo}.svg` }) });
 
 export interface Logo {
   color: string;
@@ -204,9 +207,9 @@ function brightness(color: string): number {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-/** A logo as a picture: a tile in the colour of the brand, so that it fits light and dark. */
+/** A logo by its name below /logos/, as a picture: a tile in the colour of the brand, so that it fits light and dark. */
 export function logoPicture(name: string): string | undefined {
-  const logo = logos.get(name);
+  const logo = name.endsWith('.svg') && logos.get(name.slice(0, -4));
   if (!logo) return undefined;
   const shape = brightness(logo.color) > 0.45 ? '#111' : '#fff';
   return (
@@ -252,13 +255,23 @@ function recognise(value: string): Service | undefined {
 /**
  * Finds the service behind a value.
  * @param set services by domain or other value, which go first; "-" stands for none
+ * @param directory where the logos are kept that were set by their address
  */
-export function servicesIn(set: Readonly<Record<string, string>>): FindService {
-  const own = new Map(Object.entries(set).map(([value, name]) => [normal(value), name]));
+export function servicesIn(set: Config['services'], directory: string): FindService {
+  const own = new Map(
+    Object.entries(set).map(([value, one]) => [
+      normal(value),
+      typeof one === 'string' ? { name: one, logo: undefined } : one,
+    ]),
+  );
   return (value) => {
-    const name = own.get(normal(value));
-    if (name === undefined) return recognise(value);
-    if (/^[-–—]$/.test(name)) return undefined;
-    return byName.get(plain(name)) ?? { name };
+    const given = own.get(normal(value));
+    if (!given) return recognise(value);
+    const { name, logo } = given;
+    if (name && /^[-–—]$/.test(name)) return undefined;
+    const service = name ? (byName.get(plain(name)) ?? { name }) : recognise(value);
+    // Until it is there, the service looks as it would without it.
+    if (!logo || !hasLogo(directory, logo)) return service;
+    return { name: service?.name ?? value, logo: logoName(logo) };
   };
 }

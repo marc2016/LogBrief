@@ -95,10 +95,10 @@ export const medal = (kind: Kind, large = false) =>
 
 /** The logo of a service, its first letter if there is none, or a globe if it is not known. */
 export function serviceTile(service: Service | undefined): Html {
-  const look = 'size-8 shrink-0 rounded-lg';
+  const look = 'size-8 shrink-0 rounded-lg object-contain';
   if (service?.logo)
     return html`<img
-      src="/logos/${service.logo}.svg"
+      src="/logos/${service.logo}"
       alt=""
       width="32"
       height="32"

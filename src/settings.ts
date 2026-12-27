@@ -33,7 +33,7 @@ type Kind =
   | 'list'
   /** A fixed choice or a list of networks. */
   | 'networks'
-  /** Pairs of a domain and its service, each in two fields. */
+  /** Pairs of a domain and its service, each in fields for the domain, the name and the logo. */
   | 'services'
   | 'yaml';
 
@@ -254,8 +254,13 @@ export function sentText(field: Field, form: URLSearchParams): string | undefine
   if (field.kind === 'services') {
     const values = form.getAll(`${field.path}.value`);
     const names = form.getAll(`${field.path}.name`);
-    const pairs = values.map((value, i) => [value.trim(), names[i]?.trim() ?? ''] as const);
-    return pairsText(Object.fromEntries(pairs.filter(([value, name]) => value && name)));
+    const logos = form.getAll(`${field.path}.logo`);
+    const pairs = values.flatMap((one, i): [string, unknown][] => {
+      const [value, name, logo] = [one, names[i], logos[i]].map((text) => text?.trim());
+      if (!value || (!name && !logo)) return [];
+      return [[value, logo ? { ...(name && { name }), logo } : name]];
+    });
+    return pairsText(Object.fromEntries(pairs));
   }
   const text = form.get(field.path)?.replaceAll('\r\n', '\n').trim();
   if (field.kind === 'switch' || field.kind === 'channel') return String(text !== undefined);
@@ -338,6 +343,15 @@ export class Settings {
 
   /** Saves what a form has for a page. Throws a ConfigError and saves nothing if it is wrong. */
   save(section: SectionName, form: URLSearchParams): void {
+    this.#keep(this.#with(section, form));
+  }
+
+  /** The configuration as it would be with a form. Throws a ConfigError if it is wrong. */
+  check(section: SectionName, form: URLSearchParams): Config {
+    return readConfig(this.#source, this.#with(section, form).values).config;
+  }
+
+  #with(section: SectionName, form: URLSearchParams): Kept {
     const { values, secrets } = this.#copy();
     for (const group of groupsOf(section)) {
       const off = group.channel && !form.has(`delivery.${group.channel}`);
@@ -366,7 +380,7 @@ export class Settings {
         else delete secrets[name];
       }
     }
-    this.#keep({ values, secrets });
+    return { values, secrets };
   }
 
   /** Goes back to what the files say for a page. */

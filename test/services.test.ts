@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { catalog, logoPicture, mayBeService, servicesIn } from '../src/services.ts';
 
 const names = (values: string[], set: Record<string, string> = {}) =>
-  values.map((value) => servicesIn(set)(value)?.name);
+  values.map((value) => servicesIn(set, '')(value)?.name);
 
 test('well-known services are recognised by their domain', () => {
   assert.deepEqual(
@@ -45,7 +45,7 @@ test('other values are not taken for a service', () => {
     'constructor.example.org',
     `nextcloud.${'a'.repeat(300)}.example.org`,
   ])
-    assert.equal(servicesIn({})(value), undefined, value);
+    assert.equal(servicesIn({}, '')(value), undefined, value);
 });
 
 test('what is set goes first, also for values that are no domain', () => {
@@ -61,8 +61,8 @@ test('what is set goes first, also for values that are no domain', () => {
     undefined,
     'Home Assistant',
   ]);
-  assert.equal(servicesIn(set)('cloud.example.org')?.logo, 'nextcloud');
-  assert.equal(servicesIn(set)('photos.example.org')?.logo, undefined);
+  assert.equal(servicesIn(set, '')('cloud.example.org')?.logo, 'nextcloud.svg');
+  assert.equal(servicesIn(set, '')('photos.example.org')?.logo, undefined);
 });
 
 test('a domain or an address with a port may be a service', () => {
@@ -72,6 +72,7 @@ test('a domain or an address with a port may be a service', () => {
 
 test('every logo of the catalog is there', () => {
   for (const [name, logo] of catalog)
-    if (logo) assert.match(logoPicture(logo) ?? '', /^<svg [^]* d="[^"]+"\/><\/svg>$/, name);
-  assert.equal(logoPicture('constructor'), undefined);
+    if (logo)
+      assert.match(logoPicture(`${logo}.svg`) ?? '', /^<svg [^]* d="[^"]+"\/><\/svg>$/, name);
+  assert.equal(logoPicture('constructor.svg'), undefined);
 });
