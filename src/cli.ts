@@ -7,6 +7,7 @@ import { type Config, ConfigError } from './config.ts';
 import { channelsOf } from './delivery.ts';
 import { createLoki } from './loki.ts';
 import { updateOrigins } from './origins.ts';
+import { watchOwnAddress } from './own.ts';
 import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
 import { idle, isAlive, Runs, serve } from './serve.ts';
@@ -98,6 +99,7 @@ async function stayRunning(settings: Settings): Promise<void> {
     if (config.claude.enabled && secrets.claude)
       claudeCode(config.storage.directory, log).catch((error: Error) => log(error.message));
     if (config.origin.enabled) void updateOrigins(config.storage.directory, log);
+    void watchOwnAddress(config, now(), log);
     const watched = { ...options, loki: impatient() };
     const watchLogs = createLogWatch(watched);
     const watchAlerts = createAlertWatch(watched);
@@ -109,6 +111,7 @@ async function stayRunning(settings: Settings): Promise<void> {
       makeUp,
       run: (at) => run({ ...options, now: at }),
       check: async (at) => {
+        await watchOwnAddress(config, at, log);
         // Without logs there is nothing new to find, and the message about that is enough.
         if (await watchLogs(at)) await watchAlerts(at);
       },

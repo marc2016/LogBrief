@@ -6,7 +6,8 @@ import type { Config, Secrets } from './config.ts';
 import { type Delivered, deliver } from './delivery.ts';
 import { knownFilter } from './known.ts';
 import type { Loki, LokiSeries } from './loki.ts';
-import { originsIn, updateOrigins } from './origins.ts';
+import { updateOrigins } from './origins.ts';
+import { originsSince, updateOwnAddress } from './own.ts';
 import { createPrivacy } from './privacy.ts';
 import {
   draftReport,
@@ -149,10 +150,9 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const start = Math.min(...results.map((result) => result.window.start));
   const draft = draftReport(config, now, { start, end: now }, compared, failures);
   draft.problems.unshift(...problems);
-  if (config.origin.enabled) {
-    await updateOrigins(config.storage.directory, log);
-    draft.origins = originsOf(draft, originsIn(config.storage.directory));
-  }
+  if (config.origin.enabled) await updateOrigins(config.storage.directory, log);
+  await updateOwnAddress(config, now, log);
+  draft.origins = originsOf(draft, originsSince(config, start));
 
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
