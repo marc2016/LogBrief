@@ -117,6 +117,7 @@ report at once.
 | `watch`       | Checks during the day: how often, new values (`alerts`), missing logs (`silence`)     |
 | `compare`     | For how many days something counts as seen                                            |
 | `known`       | Devices and addresses that are not reported                                           |
+| `services`    | The service behind a domain, where it is not recognised                               |
 | `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list  |
 | `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
 | `own`         | Finding and marking your own public address (`detect`), further ones (`addresses`)    |
@@ -201,10 +202,28 @@ queries:
 `to` is not needed with `blocked`, and `connections: false` leaves a query out. Places are only as
 exact as the country, and your home is drawn in the country of `schedule.timezone`.
 
+### Services
+
+Domains of well-known services, such as `nextcloud.example.org` or `ha.example.org`, have the name
+and logo of the service next to them. The domain alone decides; LogBrief does not connect to the
+service. Where the domain says nothing or something wrong, set the service in the settings under
+"Services" or in `config.yaml`:
+
+```yaml
+services:
+  cloud.example.org: Nextcloud
+  photos.example.org: Our photos # any name; without a logo it gets its first letter
+  www.example.org: '-' # no service
+```
+
+The logos are part of LogBrief, so nobody else learns which services you run. They come from
+[Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners, shown only to
+name the service. LogBrief is not connected to any of them.
+
 ### Settings
 
 With a password, the gear leads to the settings: delivery, Claude, time, monitoring, known
-devices, privacy, queries and Loki, together with their credentials. A change is checked like the
+devices, services, privacy, queries and Loki, together with their credentials. A change is checked like the
 files and applies at once.
 
 - What you set there is kept in `/data/settings.json` and **goes before `config.yaml` and

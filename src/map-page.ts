@@ -170,7 +170,7 @@ const dots = { reached: 'bg-chart', refused: 'bg-critical', blocked: 'bg-muted-f
 export interface MapOptions {
   language: Language;
   timezone: string;
-  /** What a service is called, and the address of its logo if it has one. */
+  /** What a service is called, and the name of its logo if it has one. */
   serviceOf: (value: string) => { name: string; logo?: string | undefined } | undefined;
   time: (seconds: number) => string;
 }

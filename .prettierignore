@@ -3,7 +3,8 @@
 openspec/
 package-lock.json
 
-# Written by npm run css and npm run map
+# Written by npm run css, npm run logos and npm run map
 src/web.css
+src/logos.json
 src/map/d3.min.js
 src/map/world.json

@@ -17,6 +17,7 @@
     "typecheck": "tsc",
     "test": "node --test 'test/**/*.test.ts'",
     "css": "tailwindcss -i src/web.tailwind.css -o src/web.css",
+    "logos": "node scripts/update-logos.ts",
     "map": "node scripts/update-map.ts"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "@types/nodemailer": "^8.0.2",
     "d3": "^7.9.2",
     "prettier": "^3.10.3",
+    "simple-icons": "^16.41.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"
   }

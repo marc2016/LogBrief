@@ -157,6 +157,11 @@ const schema = z
         }),
       )
       .default([]),
+    // The services behind domains, such as cloud.example.org: Nextcloud. "-" stands for none.
+    services: z
+      .record(text, text.pipe(z.string().max(60)))
+      .nullish()
+      .transform((services) => services ?? {}),
     privacy: z
       .strictObject({
         replace: z

@@ -1,7 +1,9 @@
 // The pages that change the settings: a list of topics, and a form for each of them.
+import { parse } from 'yaml';
 import { ConfigError, type SecretName, secretNames } from './config.ts';
 import { channelsOf } from './delivery.ts';
 import { type Html, html } from './html.ts';
+import { catalog, mayBeService, servicesIn } from './services.ts';
 import {
   type Field,
   type Group,
@@ -12,6 +14,7 @@ import {
   sentText,
   type Settings,
 } from './settings.ts';
+import { listReports, readReport } from './storage.ts';
 import { texts } from './texts.ts';
 import * as ui from './ui.ts';
 
@@ -38,6 +41,8 @@ export interface SettingsPages {
 }
 
 const adoptPath = '/settings/adopt';
+/** How many reports are searched for services, and how many of these are listed at most. */
+const [searched, listed] = [5, 60];
 const mono = 'font-mono leading-5';
 
 export function createSettingsPages(settings: Settings, token: string): SettingsPages {
@@ -140,9 +145,78 @@ export function createSettingsPages(settings: Settings, token: string): Settings
     }
   }
 
+  /** Everything in the last reports that may be a service. */
+  function servicesSeen(): string[] {
+    const { directory } = config.storage;
+    const entries = listReports(directory)
+      .slice(0, searched)
+      .flatMap((name) => readReport(directory, name)?.sections ?? [])
+      .flatMap(({ counts }) => counts.flatMap((count) => count.entries));
+    const values = entries.flatMap(({ fields }) => fields.map(([, value]) => value));
+    return [...new Set(values.filter(mayBeService))].slice(0, listed).sort();
+  }
+
+  /** What was seen or set, each with the service it is taken for, and room for one more. */
+  function servicesView(field: Field, text: string, problems: string[]): Html {
+    const set = new Map(Object.entries((parse(text) as Record<string, string> | null) ?? {}));
+    const automatic = servicesIn({});
+    const find = servicesIn(Object.fromEntries(set));
+    const seen = servicesSeen().filter((value) => !set.has(value));
+    const [label = '', hint = ''] = t.fields[field.path] ?? [];
+    const name = (value: string, given: string) =>
+      html`<input
+        type="text"
+        name="${field.path}.name"
+        value="${given}"
+        list="services"
+        maxlength="60"
+        placeholder="${(value && automatic(value)?.name) || t.service}"
+        aria-label="${value ? `${t.service}: ${value}` : t.service}"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
+        class="${ui.field}"
+      />`;
+    const row = 'grid items-center gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-2 sm:gap-4';
+    return html`<div class="grid gap-4">
+      ${note(hint)} ${problems.map((one) => note(one, true))}
+      <datalist id="services">
+        ${catalog.map(([one]) => html`<option value="${one}"></option>`)}
+      </datalist>
+      <ul class="divide-y">
+        ${[...set.keys(), ...seen].map(
+          (value) =>
+            html`<li class="${row}">
+              <span class="flex min-w-0 items-center gap-3 text-sm font-medium"
+                >${ui.serviceTile(find(value))}<span class="min-w-0 wrap-anywhere"
+                  >${value}</span
+                ></span
+              >
+              <input type="hidden" name="${field.path}.value" value="${value}" />
+              ${name(value, set.get(value) ?? '')}
+            </li>`,
+        )}
+        <li class="${row}">
+          <input
+            type="text"
+            name="${field.path}.value"
+            placeholder="${label}"
+            aria-label="${label}"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            class="${ui.field}"
+          />
+          ${name('', '')}
+        </li>
+      </ul>
+    </div>`;
+  }
+
   function fieldView(field: Field, refused: Refused | undefined): Html {
     const text = (refused?.form && sentText(field, refused.form)) ?? settings.text(field);
     const problems = problemsOf(field.path, refused);
+    if (field.kind === 'services') return servicesView(field, text, problems);
     const [label = field.path, hint] = t.fields[field.path] ?? [];
     if (field.kind === 'switch')
       return html`<label class="flex items-center justify-between gap-4 text-sm font-medium"
@@ -262,7 +336,7 @@ export function createSettingsPages(settings: Settings, token: string): Settings
 
   /** What is set for a topic, in a few words. */
   function summary(section: SectionName): string {
-    const { claude, delivery, known, privacy, queries, schedule, source, watch } = config;
+    const { claude, delivery, known, privacy, queries, schedule, services, source, watch } = config;
     switch (section) {
       case 'delivery':
         return (
@@ -278,6 +352,8 @@ export function createSettingsPages(settings: Settings, token: string): Settings
         return watch.alerts || watch.silence !== undefined ? t.on : t.off;
       case 'known':
         return t.entries(known.length);
+      case 'services':
+        return t.assigned(Object.keys(services).length);
       case 'privacy':
         return typeof privacy.replace === 'string'
           ? t.options[privacy.replace]!

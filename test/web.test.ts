@@ -461,6 +461,38 @@ test('the map needs the password as well', async (context) => {
     assert.equal((await get(path)).status, 401);
 });
 
+const visits = (...hosts: string[]) => {
+  const one = report();
+  one.sections[0]!.counts = [
+    {
+      title: 'Dienst',
+      entries: hosts.map((host) => ({ fields: [['Dienst', host]], count: 1, isNew: false })),
+      different: hosts.length,
+      otherNew: 0,
+    },
+  ];
+  return one;
+};
+
+test('services have their name and logo, and the logo comes from here', async (context) => {
+  const get = await open(context, {
+    reports: [visits('nextcloud.example.org', 'shop.example.org')],
+  });
+  const { body } = await get('/');
+  assert.match(body, /src="\/logos\/nextcloud\.svg"[^]*nextcloud\.example\.org[^]*>Nextcloud</);
+  assert.equal(body.match(/<img/g)?.length, 1);
+  const logo = await get('/logos/nextcloud.svg');
+  assert.equal(logo.status, 200);
+  assert.match(logo.headers.get('content-type')!, /^image\/svg\+xml/);
+  for (const path of ['/logos/nothing.svg', '/logos/..%2Fweb.svg'])
+    assert.equal((await get(path)).status, 404);
+});
+
+test('a report without services has no pictures', async (context) => {
+  const get = await open(context, { reports: [visits('shop.example.org')] });
+  assert.doesNotMatch((await get('/')).body, /<img|rounded-lg border bg-muted font-semibold/);
+});
+
 test('the own address is marked, as far as it was the own one at the time', async (context) => {
   const one = report();
   one.sections[0]!.counts[0]!.entries = ['203.0.113.7', '203.0.113.20'].map((address) => ({

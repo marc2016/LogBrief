@@ -2,6 +2,7 @@
 // Their class names are those of shadcn/ui; Tailwind makes src/web.css from them, so run
 // `npm run css` after a change. The licences are in src/third-party.txt.
 import { Html, html } from './html.ts';
+import type { Service } from './services.ts';
 import type { Severity, Status } from './texts.ts';
 
 /** Icons of Lucide, the set shadcn/ui uses. */
@@ -30,6 +31,8 @@ const shapes = {
     '<rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" />',
   plus: '<path d="M5 12h14" /> <path d="M12 5v14" />',
   minus: '<path d="M5 12h14" />',
+  globe:
+    '<circle cx="12" cy="12" r="10" /> <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /> <path d="M2 12h20" />',
   search: '<path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" />',
 };
 
@@ -89,6 +92,25 @@ export const medal = (kind: Kind, large = false) =>
     class="shrink-0 items-center justify-center rounded-full border ${large ? 'hidden size-11 sm:flex' : 'flex size-8'} ${tints[kind]}"
     >${icon(icons[kind], large ? 'size-5' : 'size-4')}</span
   >`;
+
+/** The logo of a service, its first letter if there is none, or a globe if it is not known. */
+export function serviceTile(service: Service | undefined): Html {
+  const look = 'size-8 shrink-0 rounded-lg';
+  if (service?.logo)
+    return html`<img
+      src="/logos/${service.logo}.svg"
+      alt=""
+      width="32"
+      height="32"
+      loading="lazy"
+      class="${look}"
+    />`;
+  return html`<span
+    class="flex items-center justify-center border bg-muted font-semibold text-muted-foreground ${look}"
+    aria-hidden="true"
+    >${service ? ([...service.name][0] ?? '').toUpperCase() : icon('globe')}</span
+  >`;
+}
 
 const cardLook = 'rounded-xl border bg-card text-card-foreground shadow-sm';
 
