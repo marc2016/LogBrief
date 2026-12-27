@@ -75,6 +75,7 @@ test('many lines within a short time are found, few or slow ones are not', async
   const check = await checkBursts({ ...quiet, loki, now: start + 2 * minute, sent: {} });
   assert.deepEqual(check.found, [
     {
+      query: 'failures',
       title: 'Failed logins: client',
       fields: [['client', '203.0.113.1']],
       count: 7,
