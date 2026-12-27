@@ -5,13 +5,13 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { AlertState } from '../src/alerts.ts';
-import type { LokiLines } from '../src/loki.ts';
+import type { LokiLines, LokiSeries } from '../src/loki.ts';
 import type { Report } from '../src/report.ts';
 import { Runs } from '../src/serve.ts';
 import { saveAlerts, saveOutage, saveReport } from '../src/storage.ts';
 import { Settings } from '../src/settings.ts';
 import { createHandler } from '../src/web.ts';
-import { temporary } from './helpers.ts';
+import { noSeries, temporary } from './helpers.ts';
 
 const nbsp = '\u00a0';
 const evil = '<script>alert(1)</script>';
@@ -58,6 +58,7 @@ async function open(
     password?: string;
     reports?: Report[];
     lines?: LokiLines['lines'];
+    series?: LokiSeries['series'];
     outage?: number;
     runs?: Runs;
     alerts?: AlertState['alerts'];
@@ -86,7 +87,11 @@ web: {}
   if (options.outage) saveOutage(directory, { since: options.outage });
   const handler = createHandler({
     settings,
-    loki: { lines: options.lines ?? (async () => []) },
+    loki: {
+      query: async () => [],
+      lines: options.lines ?? (async () => []),
+      series: options.series ?? noSeries.series,
+    },
     ...(options.runs && { runs: options.runs }),
     now: () => created + 3_600,
   });
@@ -284,4 +289,100 @@ test('the start page puts alerts since the last report above it', async (context
   const shown = body.indexOf('Neu seit dem letzten Bericht: Freigabe');
   assert.ok(shown > 0 && shown < body.indexOf('Alles ruhig'));
   assert.ok(body.includes('9022') && !body.includes('8022') && !body.includes(evil));
+});
+
+const hourly = (counts: Record<number, number>) => ({
+  step: 3_600,
+  counts: Array.from({ length: 24 }, (_, hour) => counts[hour] ?? 0),
+});
+
+/** The rows of the table below the graph with this title. */
+function graphRows(body: string, title: string): string[] | undefined {
+  const table = new RegExp(`sr-only">: ${title}</span>[^]*?<tbody[^>]*>([^]*?)</tbody>`).exec(body);
+  return table?.[1]!
+    .split('</tr>')
+    .map((row) =>
+      row
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean);
+}
+
+test('a report shows its lines over the period, and the numbers as a table', async (context) => {
+  const one = report();
+  one.sections[0]!.timeline = hourly({ 0: 34, 20: 1_200 });
+  const get = await open(context, { reports: [one] });
+  const { body } = await get('/');
+  const rows = graphRows(body, 'Zeilen je Stunde')!;
+  assert.equal(rows.length, 24);
+  assert.equal(rows[0], '01.01., 07:00 – 01.01., 08:00 34');
+  assert.equal(rows[20], '02.01., 03:00 – 02.01., 04:00 1.200');
+  // Only sections with lines have a column.
+  assert.equal(body.match(/class="fill-chart"\s+x=/g)?.length, 2);
+  assert.doesNotMatch(body, /<script|style="|Im Vergleich mit/);
+});
+
+test('a report from before there were graphs is complete without them', async (context) => {
+  const get = await open(context, { reports: [report()] });
+  const { status, body } = await get('/');
+  assert.equal(status, 200);
+  assert.doesNotMatch(body, /<details/);
+  assert.match(body, /1\.234/);
+});
+
+test('a report is compared with the first similar one of each day before', async (context) => {
+  const day = 86_400;
+  const at = (time: number, total: number, seconds = day) => {
+    const one = report({ created: time });
+    Object.assign(one.sections[0]!, { total, window: { start: time - seconds, end: time } });
+    return one;
+  };
+  const get = await open(context, {
+    reports: [
+      at(created - 40 * day, 1),
+      at(created - 3 * day, 20, 3 * day),
+      at(created - 2 * day, 30),
+      at(created - 2 * day + 3_600, 31),
+      at(created - day, 40),
+      at(created - 3_600, 41),
+      at(created, 50),
+    ],
+  });
+  const title = 'Im Vergleich mit früheren Berichten';
+  assert.deepEqual(graphRows((await get('/')).body, title), [
+    '31.12., 07:00 30',
+    '01.01., 07:00 40',
+    '02.01., 07:00 50',
+  ]);
+  // Seen from an older report, later ones do not count, and two days are too few.
+  assert.equal(graphRows((await get('/reports/2026-01-01_0700')).body, title), undefined);
+});
+
+test('the logs have a graph of all matching lines', async (context) => {
+  const asked: string[] = [];
+  const lines = async () => [{ time: created, labels: {}, text: 'x' }];
+  const get = await open(context, {
+    lines,
+    series: async (logql, start, end, step) => {
+      asked.push(logql);
+      return [
+        [start, 5_000],
+        [end, step],
+      ];
+    },
+  });
+  const { body } = await get('/logs?query=blocked&hours=6&text=abc');
+  assert.equal(
+    asked[0],
+    'sum(count_over_time({job="fw"} | regexp `SRC=(?P<src>\\S+)` |= `abc` [900s]))',
+  );
+  assert.match(body, /5\.900 Zeilen/);
+  assert.equal(graphRows(body, 'Zeilen je 15 Minuten')!.length, 24);
+
+  const failing = await open(context, { lines, series: () => Promise.reject(new Error('slow')) });
+  const without = await failing('/logs');
+  assert.match(without.body, /1 Zeilen/);
+  assert.doesNotMatch(without.body, /slow|<details/);
 });

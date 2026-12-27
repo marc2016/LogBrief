@@ -1,0 +1,5 @@
+- [x] 1.1 Count by section of the period, tested with a real Loki
+- [x] 1.2 Keep the counts in the report
+- [x] 2.1 A graph without scripts, with its numbers as a table
+- [x] 2.2 Graphs in the report and on the logs page, with tests
+- [x] 2.3 README

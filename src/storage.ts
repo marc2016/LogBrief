@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { AlertState } from './alerts.ts';
 import { writeWhole } from './compare.ts';
 import { reportName } from './delivery.ts';
-import type { Outage, Report } from './report.ts';
+import type { Outage, Report, ReportSection } from './report.ts';
 
 const reportFile = /^(\d{4}-\d{2}-\d{2}_\d{4})\.json$/;
 
@@ -84,4 +84,42 @@ export function removeOldReports(directory: string, now: number, keepDays: numbe
   const oldest = new Date((now - keepDays * 86_400) * 1_000).toISOString().slice(0, 10);
   for (const name of listReports(directory))
     if (name.slice(0, 10) < oldest) rmSync(join(directory, 'reports', `${name}.json`));
+}
+
+export interface EarlierTotal {
+  created: number;
+  total: number;
+}
+
+const compareDays = 30;
+
+/**
+ * The totals of a query in the reports of the days before, oldest first. Of each day it is the
+ * first report that covers about the same time.
+ */
+export function earlierTotals(
+  directory: string,
+  report: Report,
+): (section: ReportSection) => EarlierTotal[] {
+  const { created, timezone } = report;
+  const oldest = reportName({ created: created - compareDays * 86_400, timezone });
+  const today = reportName(report).slice(0, 10);
+  const earlier = listReports(directory)
+    .filter((name) => name >= oldest && name.slice(0, 10) < today)
+    .reverse()
+    .flatMap((name) => {
+      const one = readReport(directory, name);
+      return one ? [{ day: name.slice(0, 10), report: one }] : [];
+    });
+  const seconds = ({ window }: ReportSection) => window.end - window.start;
+  return (section) => {
+    const days = new Map<string, EarlierTotal>();
+    for (const { day, report: one } of earlier) {
+      const same = one.sections.find(({ name }) => name === section.name);
+      if (!same || days.has(day)) continue;
+      if (Math.abs(seconds(same) - seconds(section)) > seconds(section) * 0.1) continue;
+      days.set(day, { created: one.created, total: same.total });
+    }
+    return [...days.values()];
+  };
 }

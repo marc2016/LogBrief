@@ -5,7 +5,7 @@ import { compare, emptyState, loadState, nextWindow, remember, saveState } from 
 import type { Config, Secrets } from './config.ts';
 import { type Delivered, deliver } from './delivery.ts';
 import { knownFilter } from './known.ts';
-import type { Loki } from './loki.ts';
+import type { Loki, LokiSeries } from './loki.ts';
 import { createPrivacy } from './privacy.ts';
 import {
   draftReport,
@@ -17,13 +17,13 @@ import {
   summaryForClaude,
 } from './report.ts';
 import { loadOutage, removeOldReports, saveReport, statePath } from './storage.ts';
-import { countLines, type QueryResult, runQuery } from './summary.ts';
+import { countLines, countOverTime, filteredLines, type QueryResult, runQuery } from './summary.ts';
 import { texts } from './texts.ts';
 
 export interface RunOptions {
   config: Config;
   secrets: Secrets;
-  loki: Loki;
+  loki: Loki & LokiSeries;
   /** Seconds since 1970. */
   now: number;
   /** Only make the report: save nothing, send nothing. */
@@ -120,7 +120,15 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
     try {
       const wanted = nextWindow(now, period, state.queries[query.name]?.end);
       const filter = knownFilter(query, config.known);
-      results.push(await runQuery(loki, query, wanted, config.source.max_series, filter));
+      const result = await runQuery(loki, query, wanted, config.source.max_series, filter);
+      results.push(result);
+      try {
+        const lines = filteredLines(query, filter);
+        if (result.total > 0) result.timeline = await countOverTime(loki, lines, wanted);
+      } catch (error) {
+        // Only the graph is missing then; the numbers are right.
+        log(`Query ${query.name}, over the period: ${messageOf(error)}`);
+      }
     } catch (error) {
       log(`Query ${query.name}: ${messageOf(error)}`);
       failures.push({ name: query.name, reason: messageOf(error) });

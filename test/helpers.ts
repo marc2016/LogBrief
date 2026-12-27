@@ -8,8 +8,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Loki, LokiSeries } from '../src/loki.ts';
 
 export const temporary = () => mkdtempSync(join(tmpdir(), 'logbrief-test-'));
+
+export type FakeLoki = Loki & LokiSeries;
+
+/** For tests in which the counts over the period do not matter. */
+export const noSeries: LokiSeries = { series: async () => [] };
 
 export interface ClaudeCall {
   args: string[];

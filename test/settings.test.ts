@@ -8,7 +8,7 @@ import { ConfigError, secretNames } from '../src/config.ts';
 import { groupsOf, sectionNames, Settings } from '../src/settings.ts';
 import { texts } from '../src/texts.ts';
 import { createHandler } from '../src/web.ts';
-import { temporary } from './helpers.ts';
+import { temporary, noSeries } from './helpers.ts';
 
 const password = 'web-password';
 const login = { authorization: `Basic ${Buffer.from(`:${password}`).toString('base64')}` };
@@ -213,7 +213,11 @@ test('every setting and secret has a name in every language', () => {
 
 async function open(context: TestContext, env: NodeJS.ProcessEnv = defaults, more = '') {
   const settings = new Settings(files(more).path, env);
-  const make = () => createHandler({ settings, loki: { lines: async () => [] } });
+  const make = () =>
+    createHandler({
+      settings,
+      loki: { ...noSeries, query: async () => [], lines: async () => [] },
+    });
   let handler = make();
   settings.onChange = () => (handler = make());
   const server = createServer((request, response) => handler(request, response));

@@ -3,12 +3,12 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseConfig, type Secrets } from '../src/config.ts';
-import { type Loki, LokiError } from '../src/loki.ts';
+import { LokiError } from '../src/loki.ts';
 import { runOnce } from '../src/run.ts';
 import { serve } from '../src/serve.ts';
 import { listReports, loadOutage } from '../src/storage.ts';
 import { createLogWatch } from '../src/watch.ts';
-import { temporary } from './helpers.ts';
+import { temporary, type FakeLoki, noSeries } from './helpers.ts';
 
 const secrets: Secrets = {
   claude: undefined,
@@ -35,7 +35,8 @@ delivery: { file: { directory: ${sent} } }
   /** When lines arrived, in minutes after the start. */
   let arrived = (_minute: number) => true;
   let reachable = (_minute: number) => true;
-  const loki: Loki = {
+  const loki: FakeLoki = {
+    ...noSeries,
     query: async (logql, time) => {
       const now = (time - start) / minute;
       if (!reachable(now)) throw new LokiError('Loki cannot be reached: x', true);

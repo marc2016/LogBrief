@@ -138,6 +138,11 @@ with what has to be done, all older ones, and the logs with their fields as colu
 look of [shadcn/ui](https://ui.shadcn.com), follows the light or dark theme of your device and
 works on a phone.
 
+Graphs show for each query of a report when its lines came, and its total next to those of the
+last 30 days. On the logs page, a graph counts all lines that match the search, not only the ones
+listed. Point at a column or tap it for its number, or open the table below the graph. Reports
+from before there were graphs only take part in the comparison.
+
 The button on the start page makes a report at once and sends it like the daily one, which still
 comes at its time. Each one uses some of your Claude subscription or API credit. Without a
 password, everybody who can open the page can also press the button.

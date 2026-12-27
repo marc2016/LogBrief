@@ -3,7 +3,14 @@ import { test } from 'node:test';
 import { clean } from '../src/clean.ts';
 import { parseConfig } from '../src/config.ts';
 import { createLoki, type Loki, type Sample } from '../src/loki.ts';
-import { countQuery, linesQuery, quote, runQuery } from '../src/summary.ts';
+import {
+  countOverTime,
+  countQuery,
+  linesQuery,
+  quote,
+  runQuery,
+  sectionsOf,
+} from '../src/summary.ts';
 
 const window = { start: 1_000, end: 4_600 };
 
@@ -82,6 +89,34 @@ test('counts what the filter leaves out', async () => {
   assert.match(loki.asked[0]!, /"DROP" \| src != "x" \[3600s\]/);
 });
 
+test('counts in sections that fit the period exactly', async () => {
+  const asked: unknown[] = [];
+  const hour = 3_600;
+  const loki = {
+    ...fake([{ labels: {}, value: 3 }]),
+    series: async (...question: [string, number, number, number]) => {
+      asked.push(question);
+      return [
+        [question[1], 99],
+        [question[2], 7],
+      ] as [number, number][];
+    },
+  };
+  // 25 hours and 10 minutes, ending 20 minutes after a full hour.
+  const end = 100 * hour + 1_200;
+  const period = { start: end - 25 * hour - 600, end };
+  const timeline = await countOverTime(loki, '{a="b"}', period);
+  assert.deepEqual(asked, [
+    ['sum(count_over_time({a="b"} [3600s] offset 2400s))', 76 * hour, 101 * hour, hour],
+  ]);
+  // The first section is only 10 minutes long and counted on its own.
+  assert.deepEqual(loki.asked, ['sum(count_over_time({a="b"} [600s]))']);
+  assert.deepEqual(timeline, { step: hour, counts: [3, ...new Array<number>(24).fill(0), 7] });
+  const sections = sectionsOf(timeline, period);
+  assert.deepEqual(sections[0], { start: period.start, end: period.start + 600 });
+  assert.deepEqual(sections.at(-1), { start: end - hour, end });
+});
+
 test('no lines are a total of zero', async () => {
   assert.equal((await runQuery(fake([]), query(''), window, 500)).total, 0);
 });
@@ -130,5 +165,25 @@ test(
       result.counts[1]!.entries.reduce((sum, entry) => sum + entry.count, 0),
       6_001,
     );
+
+    // The lines are within 2 seconds, 610 and 617 seconds after the start of the period.
+    for (const later of [10, 17]) {
+      const { step, counts } = await countOverTime(loki, linesQuery(wanted), {
+        start: end - 3_600 - later,
+        end: end - later,
+      });
+      assert.equal(step, 120);
+      assert.equal(counts.length, 30);
+      assert.equal(counts[5], 6_002);
+      assert.equal(
+        counts.reduce((sum, count) => sum + count, 0),
+        6_002,
+      );
+    }
+    const uneven = await countOverTime(loki, linesQuery(wanted), {
+      start: end - 3_050,
+      end: end + 10,
+    });
+    assert.equal(uneven.counts[0], 6_002);
   },
 );

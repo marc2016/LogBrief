@@ -12,8 +12,8 @@ import {
 } from 'node:http';
 import { clean } from './clean.ts';
 import { queryFields } from './config.ts';
-import { type Html, html } from './html.ts';
-import type { LokiLines } from './loki.ts';
+import { Html, html } from './html.ts';
+import type { Loki, LokiLines, LokiSeries } from './loki.ts';
 import {
   formatters,
   type Notable,
@@ -27,14 +27,28 @@ import { nextRun } from './schedule.ts';
 import type { Runs } from './serve.ts';
 import type { Settings } from './settings.ts';
 import { createSettingsPages } from './settings-page.ts';
-import { listReports, loadAlerts, loadOutage, readReport } from './storage.ts';
-import { linesQuery, quote } from './summary.ts';
+import {
+  type EarlierTotal,
+  earlierTotals,
+  listReports,
+  loadAlerts,
+  loadOutage,
+  readReport,
+} from './storage.ts';
+import {
+  countOverTime,
+  linesQuery,
+  quote,
+  sectionsOf,
+  type Timeline,
+  type Window,
+} from './summary.ts';
 import { texts } from './texts.ts';
 import * as ui from './ui.ts';
 
 export interface WebOptions {
   settings: Settings;
-  loki: LokiLines;
+  loki: Loki & LokiLines & LokiSeries;
   /** Without it there is no button to start a report. */
   runs?: Pick<Runs, 'busy' | 'request'>;
   now?: () => number;
@@ -43,6 +57,8 @@ export interface WebOptions {
 const css = readFileSync(new URL('./web.css', import.meta.url), 'utf8');
 const periods = [1, 6, 24, 72, 168];
 const lineLimit = 200;
+/** With fewer days there is nothing to compare. */
+const fewestDays = 3;
 
 /** How often the page looks whether the report is ready, in seconds. */
 const reloadAfter = 5;
@@ -71,7 +87,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
   const t = texts[language];
   const w = t.web;
   const clock = now ?? (() => Math.floor(Date.now() / 1_000));
-  const { number, time } = formatters({ language, timezone: config.schedule.timezone });
+  const { number, date, time } = formatters({ language, timezone: config.schedule.timezone });
   const percent = (value: number) =>
     value.toLocaleString(language === 'de' ? 'de-DE' : 'en-GB', {
       style: 'percent',
@@ -208,7 +224,54 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     </div>`;
   }
 
-  function sectionView(section: ReportSection, id: string, configured: boolean): Html {
+  function timelineGraph(title: string, timeline: Timeline, window: Window): Html {
+    const middle = (window.start + window.end) / 2;
+    return ui.graph({
+      title,
+      columns: sectionsOf(timeline, window).map(({ start, end }, i) => ({
+        name: `${time(start)} – ${time(end)}`,
+        count: timeline.counts[i]!,
+      })),
+      marks: [window.start, middle, window.end].map((at, i) => ({ at: i * 50, name: time(at) })),
+      number,
+      table: { show: w.asTable, name: w.time, count: w.count },
+    });
+  }
+
+  /** The totals of the days before next to this one. */
+  function earlierGraph(earlier: EarlierTotal[], now: EarlierTotal): Html | false {
+    const all = [...earlier, now];
+    if (all.length < fewestDays || all.every(({ total }) => total === 0)) return false;
+    const places = Math.max(all.length, 14);
+    return ui.graph({
+      title: w.earlier,
+      columns: all.map((one) => ({
+        name: time(one.created),
+        count: one.total,
+        pale: one !== now,
+      })),
+      places,
+      marks: [
+        { at: (1 - all.length / places) * 100, name: date(all[0]!.created) },
+        { at: 100, name: date(now.created) },
+      ],
+      number,
+      table: { show: w.asTable, name: w.time, count: w.count },
+    });
+  }
+
+  function sectionView(
+    section: ReportSection,
+    id: string,
+    configured: boolean,
+    created: number,
+    earlier: EarlierTotal[],
+  ): Html {
+    const { timeline, total } = section;
+    const graphs = [
+      timeline && timelineGraph(w.linesPer(timeline.step), timeline, section.window),
+      earlierGraph(earlier, { created, total }),
+    ].filter((one) => one instanceof Html);
     const hours = Math.ceil((section.window.end - section.window.start) / 3_600);
     const period = periods.find((one) => one >= hours) ?? periods.at(-1)!;
     const search = new URLSearchParams({ query: section.name, hours: String(period) });
@@ -227,7 +290,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
               `/logs?${search.toString()}`,
               html`${w.showLines}${ui.icon('arrow-right')}`,
             ),
-        )}${
+        )}${graphs.length > 0 && ui.cardContent(graphs, 'grid gap-6 lg:grid-cols-2 lg:gap-x-10')}${
           filled.length > 0 &&
           ui.cardContent(
             filled.map((count) => countView(count, filled.length === 1)),
@@ -240,6 +303,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
 
   function reportView(report: Report, note?: string, action: Html | false = false): Html {
     const { rating } = report;
+    const earlier = earlierTotals(directory, report);
     const configured = new Set(config.queries.map(({ name }) => name));
     return html`${ui.card(html`
       ${ui.cardContent(
@@ -323,7 +387,13 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       </div>`
     }
     ${report.sections.map((section, i) =>
-      sectionView(section, `numbers-${i}`, configured.has(section.name)),
+      sectionView(
+        section,
+        `numbers-${i}`,
+        configured.has(section.name),
+        report.created,
+        earlier(section),
+      ),
     )}`;
   }
 
@@ -368,18 +438,27 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     try {
       // At the end, so that it also works for queries that change the line.
       const filter = contains ? ` |= ${quote(contains)}` : '';
+      const wantedLines = linesQuery(query) + filter;
       const end = clock();
-      const lines = await loki.lines(
-        linesQuery(query) + filter,
-        end - hours * 3_600,
-        end,
-        lineLimit,
-      );
+      const window = { start: end - hours * 3_600, end };
+      const [lines, timeline] = await Promise.all([
+        loki.lines(wantedLines, window.start, window.end, lineLimit),
+        // The lines are what matters here; without the counts there is no graph.
+        countOverTime(loki, wantedLines, window).catch(() => undefined),
+      ]);
+      const all = timeline?.counts.reduce((sum, count) => sum + count, 0) ?? 0;
+      const graph =
+        timeline &&
+        all > 0 &&
+        ui.card(
+          html`${ui.cardHeader(w.overTime, w.found(number(all)))}
+          ${ui.cardContent(timelineGraph(w.linesPer(timeline.step), timeline, window))}`,
+        );
       const heading = lines.length >= lineLimit ? w.newest : w.found;
       result =
         lines.length === 0
           ? message(w.noLines)
-          : ui.card(
+          : html`${graph}${ui.card(
               html`${ui.cardHeader(heading(number(lines.length)))}
               ${ui.cardContent(
                 ui.table(
@@ -403,7 +482,7 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
                   'max-sm:block max-sm:[&_tbody]:block max-sm:[&_thead]:hidden',
                 ),
               )}`,
-            );
+            )}`;
     } catch (error) {
       result = ui.alert(
         'failed',

@@ -434,6 +434,9 @@
   .rounded-md {
     border-radius: calc(var(--radius) - 2px);
   }
+  .rounded-sm {
+    border-radius: calc(var(--radius) - 4px);
+  }
   .rounded-xl {
     border-radius: calc(var(--radius) + 4px);
   }
@@ -523,6 +526,24 @@
   }
   .fill-chart {
     fill: var(--chart);
+  }
+  .fill-chart\/45 {
+    fill: var(--chart);
+    @supports (color: color-mix(in lab, red, red)) {
+      fill: color-mix(in oklab, var(--chart) 45%, transparent);
+    }
+  }
+  .fill-foreground {
+    fill: var(--foreground);
+  }
+  .fill-muted-foreground {
+    fill: var(--muted-foreground);
+  }
+  .fill-transparent {
+    fill: transparent;
+  }
+  .stroke-border {
+    stroke: var(--border);
   }
   .p-2 {
     padding: calc(var(--spacing) * 2);
@@ -680,6 +701,9 @@
   .accent-primary {
     accent-color: var(--primary);
   }
+  .opacity-0 {
+    opacity: 0%;
+  }
   .shadow-sm {
     --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 1px 2px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
@@ -714,6 +738,19 @@
   .outline-none {
     --tw-outline-style: none;
     outline-style: none;
+  }
+  @media (hover: hover) {
+    :is(:where(.group\/column):hover .group-hover\/column\:fill-foreground\/10) {
+      fill: var(--foreground);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      :is(:where(.group\/column):hover .group-hover\/column\:fill-foreground\/10) {
+        fill: color-mix(in oklab, var(--foreground) 10%, transparent);
+      }
+    }
+    :is(:where(.group\/column):hover .group-hover\/column\:opacity-100) {
+      opacity: 100%;
+    }
   }
   :is(:where(.group\/channel):has(:is([data-channel]:checked)) .group-has-\[\[data-channel\]\:checked\]\/channel\:grid) {
     display: grid;
@@ -930,6 +967,17 @@
           background-color: color-mix(in oklab, var(--input) 50%, transparent);
         }
       }
+    }
+  }
+  @media (pointer: coarse) {
+    :is(:where(.group\/column):focus .pointer-coarse\:group-focus\/column\:fill-foreground\/10) {
+      fill: var(--foreground);
+      @supports (color: color-mix(in lab, red, red)) {
+        fill: color-mix(in oklab, var(--foreground) 10%, transparent);
+      }
+    }
+    :is(:where(.group\/column):focus .pointer-coarse\:group-focus\/column\:opacity-100) {
+      opacity: 100%;
     }
   }
   @media (width < 40rem) {

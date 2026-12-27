@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadState } from '../src/compare.ts';
 import { parseConfig, type Secrets } from '../src/config.ts';
-import { type Loki, LokiError, type Sample } from '../src/loki.ts';
+import { LokiError, type Sample } from '../src/loki.ts';
 import { failureReport } from '../src/report.ts';
 import { type RunOptions, runOnce } from '../src/run.ts';
 import { missedRun, Runs, serve } from '../src/serve.ts';
 import { listReports, saveReport } from '../src/storage.ts';
-import { answered, fakeClaude, fine, temporary } from './helpers.ts';
+import { answered, fakeClaude, fine, temporary, type FakeLoki, noSeries } from './helpers.ts';
 
 const secrets: Secrets = {
   claude: { variable: 'ANTHROPIC_API_KEY', value: 'k' },
@@ -22,8 +22,9 @@ const start = Date.UTC(2026, 0, 2, 6) / 1_000;
 const day = 86_400;
 
 /** A Loki that has these port forwardings and these blocked packets. */
-function lokiWith(ports: string[], blocked = 5): Loki {
+function lokiWith(ports: string[], blocked = 5): FakeLoki {
   return {
+    ...noSeries,
     query: async (logql) => {
       const samples = (rows: Record<string, number>, label: string): Sample[] =>
         logql.startsWith('topk')
@@ -51,7 +52,7 @@ delivery: { file: { directory: ${join(directory, 'sent')} } }
 ${more}`);
   const claude = fakeClaude(answered(fine));
   const logged: string[] = [];
-  const options = (now: number, loki: Loki): RunOptions => ({
+  const options = (now: number, loki: FakeLoki): RunOptions => ({
     config,
     secrets,
     loki,
@@ -127,7 +128,8 @@ test('an empty Loki is reported and changes nothing that was remembered', async 
 test('one failing query leaves the others, all failing is a failure', async () => {
   const { options } = setUp();
   const good = lokiWith(['443']);
-  const partly: Loki = {
+  const partly: FakeLoki = {
+    ...noSeries,
     query: async (logql, time) => {
       if (logql.includes('DROP')) throw new LokiError('too much');
       return good.query(logql, time);
@@ -137,17 +139,36 @@ test('one failing query leaves the others, all failing is a failure', async () =
   assert.equal(report.status, 'attention');
   assert.deepEqual(report.problems, ['"blocked" could not be queried: too much']);
 
-  const dead: Loki = { query: () => Promise.reject(new LokiError('Loki cannot be reached: x')) };
+  const dead: FakeLoki = {
+    ...noSeries,
+    query: () => Promise.reject(new LokiError('Loki cannot be reached: x')),
+  };
   const failed = await runOnce(options(start + day, dead));
   assert.equal(failed.report.status, 'failed');
   assert.deepEqual(failed.report.problems, ['Loki cannot be reached: x']);
+});
+
+test('the counts over the period are kept, and only missing if they fail', async () => {
+  const { options } = setUp();
+  const good: FakeLoki = { ...lokiWith(['443']), series: async (_, start) => [[start, 1]] };
+  const { report } = await runOnce(options(start, good));
+  assert.deepEqual(report.sections[0]!.timeline, {
+    step: 3_600,
+    counts: [1, ...new Array<number>(23).fill(0)],
+  });
+
+  const failing = { ...good, series: () => Promise.reject(new LokiError('too much')) };
+  const without = (await runOnce(options(start + day, failing))).report;
+  assert.equal(without.sections[0]!.timeline, undefined);
+  assert.equal(without.sections[0]!.total, 1);
+  assert.deepEqual(without.problems, []);
 });
 
 test('without lines for the heartbeat the other queries are not even asked', async () => {
   const { options, config } = setUp();
   config.source.heartbeat = '{job="fw"} |= "alive"';
   const asked: string[] = [];
-  const loki: Loki = { query: async (logql) => (asked.push(logql), []) };
+  const loki: FakeLoki = { ...noSeries, query: async (logql) => (asked.push(logql), []) };
   const { report } = await runOnce(options(start, loki));
   assert.equal(report.headline, 'No logs arrive');
   assert.equal(asked.length, 1);
