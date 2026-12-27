@@ -1,4 +1,5 @@
 // One run from Loki to the delivered report.
+import { updateBlocklist } from './blocklist.ts';
 import { claudeCode } from './claude-code.ts';
 import { ClaudeError, type Rating, rate } from './claude.ts';
 import { compare, emptyState, loadState, nextWindow, remember, saveState } from './compare.ts';
@@ -18,6 +19,7 @@ import {
   type QueryFailure,
   type Report,
   summaryForClaude,
+  visibleForClaude,
 } from './report.ts';
 import { loadOutage, removeOldReports, saveReport, statePath } from './storage.ts';
 import { countLines, countOverTime, filteredLines, type QueryResult, runQuery } from './summary.ts';
@@ -117,6 +119,9 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const outage = config.watch.silence !== undefined && loadOutage(config.storage.directory);
   if (outage) problems.push(outageText(config, outage));
 
+  if (config.queries.length === 0)
+    return finish(options, failureReport(config, now, window, 'failed', [t.noQueries]));
+
   const results: QueryResult[] = [];
   const failures: QueryFailure[] = [];
   for (const query of config.queries) {
@@ -148,16 +153,21 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const days = config.compare.remember_days;
   const compared = results.map((result) => compare(result, state.queries[result.name], days));
   const start = Math.min(...results.map((result) => result.window.start));
-  const draft = draftReport(config, now, { start, end: now }, compared, failures);
+  const { directory } = config.storage;
+  await Promise.all([
+    config.origin.enabled && updateOrigins(directory, log),
+    config.blocklist.enabled && updateBlocklist(directory, log),
+    updateOwnAddress(config, now, log),
+  ]);
+  const findOrigin = originsSince(config, start);
+  const draft = draftReport(config, now, { start, end: now }, compared, failures, findOrigin);
   draft.problems.unshift(...problems);
-  if (config.origin.enabled) await updateOrigins(config.storage.directory, log);
-  await updateOwnAddress(config, now, log);
-  draft.origins = originsOf(draft, originsSince(config, start));
+  draft.origins = originsOf(draft, findOrigin);
 
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      rating = await rate(summaryForClaude(draft, config.origin.claude), {
+      rating = await rate(summaryForClaude(visibleForClaude(draft, config), config), {
         config: config.claude,
         secret: secrets.claude,
         privacy: createPrivacy(config.privacy),

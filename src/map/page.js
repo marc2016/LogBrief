@@ -221,6 +221,8 @@ function start(content, world) {
     blocked: 'bg-muted-foreground',
   };
 
+  const listedLook = 'mt-0.5 block text-xs font-medium text-attention';
+
   /** Lets a domain break before its dots instead of anywhere. */
   const breakable = (text) =>
     text
@@ -263,6 +265,7 @@ function start(content, world) {
         cell,
         row.from ? pick({ key: 'from', id: row.from }) : words.otherAddresses,
         element('span', below, origin),
+        ...(row.listed ? [element('span', listedLook, words.listed)] : []),
       ),
       element(
         'td',
@@ -319,6 +322,10 @@ function start(content, world) {
 
     $('chosen').textContent = `${chosen ? nameOf(chosen) : words.all}, ${range()}`;
     $('clear').hidden = !chosen;
+    const address =
+      chosen?.key === 'from' && /^\d+(\.\d+){3}$|^[\da-f.]*:[\da-f:.]+$/i.test(chosen.id);
+    $('about').hidden = !address;
+    if (address) $('about').firstElementChild.href = `/addresses/${chosen.id}`;
     // Single addresses first; what is only added up says less.
     const counted = rows
       .filter((row) => countOf(row) > 0)
@@ -419,6 +426,8 @@ function start(content, world) {
           [look.country(rows[0].country), rows[0].provider].filter(Boolean).join(', '),
         ),
       );
+    if (spot.key === 'from' && rows[0].listed)
+      lines.push(element('div', 'font-medium text-attention', words.listed));
     for (const kind of KINDS) {
       const count = d3.sum(rows, (row) => (row.kind === kind ? countOf(row) : 0));
       if (count) lines.push(element('div', '', `${look.number(count)} ${words.kindsLong[kind]}`));

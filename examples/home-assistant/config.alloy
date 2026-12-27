@@ -1,0 +1,23 @@
+// Runs next to Home Assistant Container: reads its log and delivers it to the Alloy on the
+// machine with Loki, which has receiver.alloy.
+
+loki.source.file "homeassistant" {
+  targets = [{
+    __path__ = "/homeassistant/home-assistant.log",
+  }]
+  file_match {
+    enabled = true
+  }
+  // The lines get the time at which they are read. So what was there before the first start is
+  // left out.
+  tail_from_end = true
+  forward_to    = [loki.write.receiver.receiver]
+}
+
+loki.write "receiver" {
+  endpoint {
+    url = sys.env("RECEIVER") + "/loki/api/v1/push"
+    // Try for as long as it takes, so that nothing is lost while the other machine is off.
+    max_backoff_retries = 0
+  }
+}

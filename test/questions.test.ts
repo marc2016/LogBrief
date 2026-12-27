@@ -187,3 +187,62 @@ test('questions go together with their report', async () => {
   removeOldReports(directory, created + 100 * 86_400, 90);
   assert.ok(!existsSync(file));
 });
+
+test('what Claude does not get for the report, it does not get for a question', async () => {
+  const claude = fakeClaude(
+    answered({ paragraphs: ['NAME-1 kam von EXT-2.'] }),
+    answered({ paragraphs: ['Mehr nicht.'] }),
+  );
+  const { directory, asked, ask, options } = setUp(claude);
+  const config = parseConfig(`
+source: { url: 'http://loki:3100' }
+queries:
+  - name: logins
+    logql: '{job="logins"}'
+    parse: { regex: 'user (?P<user>\\S+) from (?P<src>\\S+)' }
+    private: [user]
+    count: [{ by: [user, src], title: Wer }]
+  - { name: devices, logql: '{job="dhcp"}', labels: [device], claude: false, count: [{ by: [device] }] }
+field_names: { user: Benutzer, device: Name }
+privacy: { replace: all }
+storage: { directory: ${directory} }
+`);
+  const entry = (fields: [string, string][]) => ({ fields, count: 3, isNew: true });
+  const user = entry([['Benutzer', 'hunter2']]);
+  const device = entry([['Name', 'Annas Handy']]);
+  const count = { title: 'Wer', different: 1, otherNew: 0 };
+  const section = { window, total: 3, known: 0 };
+  const secretive: Report = {
+    ...report,
+    headline: 'hunter2 fällt auf',
+    alerts: [
+      { title: 'Gerät', query: 'devices', ...device },
+      { title: 'Alt', ...device },
+    ],
+    sections: [
+      { name: 'logins', title: 'Logins', ...section, counts: [{ ...count, entries: [user] }] },
+      { name: 'devices', title: 'Geräte', ...section, counts: [{ ...count, entries: [device] }] },
+      { name: 'gone', title: 'Weg', ...section, counts: [{ ...count, entries: [device] }] },
+    ],
+  };
+  const loki: LokiGroups = {
+    groups: async (logql) => {
+      asked.push(logql);
+      return logql.startsWith('topk')
+        ? [{ labels: { user: 'other-secret', src: '203.0.113.7' }, points: [[three, 3]] }]
+        : [{ labels: {}, points: [[three, 3]] }];
+    },
+  };
+  assert.ok(await ask({ ...options, config, report: secretive, loki }));
+  assert.ok(await ask({ ...options, config, report: secretive, loki, question: 'Und hunter2?' }));
+  assert.ok(asked.every((logql) => logql.includes('logins')));
+  const [first] = loadQuestions(directory, name);
+  const [value] = first!.names!;
+  assert.match(first!.answer![0]!, new RegExp(`^${value} kam von`));
+  assert.equal(claude.calls().length, 2);
+  for (const { input } of claude.calls()) {
+    assert.doesNotMatch(input, /hunter2|other-secret|Annas|203\.0\.113/);
+    assert.match(input, /NAME-1/);
+  }
+  assert.match(claude.calls()[1]!.input, /"answer":\["NAME-1 kam von/);
+});

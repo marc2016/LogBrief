@@ -3,11 +3,17 @@
 import { claudeCode } from './claude-code.ts';
 import { answer } from './claude.ts';
 import { clean } from './clean.ts';
-import type { Config, Query, Secrets } from './config.ts';
+import { type Config, fieldName, type Query, type Secrets } from './config.ts';
 import { knownFilter } from './known.ts';
 import type { LokiGroups } from './loki.ts';
-import { createPrivacy } from './privacy.ts';
-import { countTitle, type Report, summaryForClaude } from './report.ts';
+import { createPrivacy, PrivateValue } from './privacy.ts';
+import {
+  countTitle,
+  privateValues,
+  type Report,
+  summaryForClaude,
+  visibleForClaude,
+} from './report.ts';
 import { listReports, loadQuestions, saveQuestions } from './storage.ts';
 import { filteredLines, type Window } from './summary.ts';
 
@@ -17,6 +23,8 @@ export interface Question {
   question: string;
   /** Its paragraphs. */
   answer?: string[] | undefined;
+  /** The private values in the answer, so that they stay so with the next question. */
+  names?: string[] | undefined;
   /** Why there is no answer. */
   failed?: string | undefined;
 }
@@ -45,6 +53,7 @@ async function countSections(
   query: Query,
   window: Window,
   rows: number,
+  names: Set<string>,
 ) {
   const length = window.end - window.start;
   const step = steps.find((one) => length / one <= mostSections) ?? day;
@@ -66,28 +75,35 @@ async function countSections(
     ...([first, last, step] as const),
   );
   const totals = new Map(all[0]?.points);
-  const counts: { title: string; at: Map<number, [...string[], number][]> }[] = [];
+  type Row = [...(string | PrivateValue)[], number];
+  const isPrivate = (field: string) => config.queries.some((one) => one.private.includes(field));
+  const counts: { title: string; at: Map<number, Row[]> }[] = [];
   for (const count of query.count) {
     const by = count.by.join(', ');
     const found = await loki.groups(
       `topk(${perSection}, sum by (${by}) (count_over_time(${lines} | keep ${by} [${step}s])))`,
       ...([first, last, step] as const),
     );
-    const at = new Map<number, [...string[], number][]>();
+    const at = new Map<number, Row[]>();
     for (const { labels, points } of found) {
       const values = count.by.map((name) => clean(labels[name] ?? ''));
       if (values.every((value) => value === '')) continue;
+      const shown = values.map((value, i) => {
+        if (value === '' || !isPrivate(count.by[i]!)) return value;
+        names.add(value);
+        return new PrivateValue(value);
+      });
       for (const [time, number] of points)
-        at.set(time, [...(at.get(time) ?? []), [...values, number]]);
+        at.set(time, [...(at.get(time) ?? []), [...shown, number]]);
     }
     for (const rows of at.values()) rows.sort((a, b) => Number(b.at(-1)) - Number(a.at(-1)));
-    counts.push({ title: countTitle(config, count), at });
+    counts.push({ title: countTitle(config, query, count), at });
   }
   return {
     title: query.title ?? query.name,
     counts: query.count.map((count, i) => ({
       name: counts[i]!.title,
-      by: count.by.map((field) => config.field_names[field] ?? field),
+      by: count.by.map((field) => fieldName(config, query, field)),
     })),
     sections: Array.from({ length: sections }, (_, i) => first + i * step)
       .filter((end) => (totals.get(end) ?? 0) > 0)
@@ -100,15 +116,22 @@ async function countSections(
   };
 }
 
-/** Everything that Claude gets to answer a question: counts, no log lines. */
+/**
+ * Everything that Claude gets to answer a question: counts, no log lines.
+ * @param names gets the private values that were found
+ */
 export async function dataForQuestion(
   report: Report,
   config: Config,
   loki: LokiGroups,
   earlier: Question[],
   log: (message: string) => void,
+  names: Set<string>,
 ): Promise<unknown> {
-  const sections = report.sections.flatMap((section) => {
+  for (const value of privateValues(report, config)) names.add(value);
+  for (const value of earlier.flatMap((one) => one.names ?? [])) names.add(value);
+  const visible = visibleForClaude(report, config);
+  const sections = visible.sections.flatMap((section) => {
     const query = config.queries.find(({ name }) => name === section.name);
     return query ? [{ query, window: section.window }] : [];
   });
@@ -120,7 +143,7 @@ export async function dataForQuestion(
   for (const { query, window } of sections) {
     try {
       overTime.push(
-        await countSections(loki, config, query, window, Math.floor(mostRows / counts)),
+        await countSections(loki, config, query, window, Math.floor(mostRows / counts), names),
       );
     } catch (error) {
       // The rest may still be enough for an answer.
@@ -135,7 +158,7 @@ export async function dataForQuestion(
       dateStyle: 'full',
       timeStyle: 'short',
     }),
-    summary: summaryForClaude(report, config.origin.claude),
+    summary: summaryForClaude(visible, config),
     rating: { status, headline, summary: rating?.summary, findings: rating?.findings },
     over_time: overTime,
     over_time_missing: missing,
@@ -186,13 +209,17 @@ export class Questions {
     const done: Question = { asked: now, question };
     try {
       const earlier = loadQuestions(directory, name);
-      const data = await dataForQuestion(report, config, loki, earlier, log);
+      const names = new Set<string>();
+      const data = await dataForQuestion(report, config, loki, earlier, log, names);
       done.answer = await answer(question, data, {
         config: config.claude,
         secret,
-        privacy: createPrivacy(config.privacy),
+        privacy: createPrivacy(config.privacy, [...names]),
         command: options.claudeCommand ?? (await claudeCode(directory, log)),
       });
+      const told = done.answer.join('\n');
+      const inAnswer = [...names].filter((name) => told.includes(name));
+      if (inAnswer.length > 0) done.names = inAnswer;
     } catch (error) {
       done.failed = (error as Error).message;
       log(`Question: ${done.failed}`);

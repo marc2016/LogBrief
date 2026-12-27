@@ -1,0 +1,86 @@
+# LogBrief for failed logins to Nextcloud and by SSH. Copy to config.yaml and adapt it, or take
+# over only the queries and field names into a configuration that you already have.
+
+source:
+  url: http://loki:3100
+  # Must not be higher than max_query_series in Loki, which is 500 if not set there.
+  max_series: 500
+
+queries:
+  # Wrong passwords and wrong second factors. Nextcloud escapes quotation marks, so a user name
+  # cannot fake another field, and the address is read before the name.
+  - name: nextcloud-failures
+    title: Fehlgeschlagene Anmeldungen an Nextcloud
+    logql: '{job="logins", log="nextcloud"}'
+    parse:
+      regex:
+        - '"remoteAddr":"(?P<client>[^"]+)"'
+        - '"message":"(?:Login|Two-factor challenge) failed: ''?(?P<user>(?:[^"\\]|\\.)*?)''? \(Remote IP: [^"()]*\)"'
+    # What somebody typed as user name can be a password, so Claude does not get it.
+    private: [user]
+    count:
+      - by: [client, user]
+        title: Wer hat es versucht
+        new: ignore # other scanners every day
+      # A message at once. Nextcloud itself refuses an address after ten attempts within half an
+      # hour and then logs no more of them, so a higher number would hardly be reached.
+      - by: [client]
+        title: Adresse
+        new: ignore
+        burst: { lines: 5, within: 10m }
+      # The same user from many addresses.
+      - by: [user]
+        title: Benutzer
+        new: ignore
+        burst: { lines: 10, within: 1h }
+
+  # One line for each connection that ended without a login. A connection allows up to six
+  # attempts. With keys only, there is no other line about a failed login.
+  - name: ssh-failures
+    title: Fehlgeschlagene Anmeldungen per SSH
+    logql: '{job="logins", log="ssh"} |~ `^(Connection (closed|reset) by|Disconnected from|Disconnecting) (authenticating|invalid) user `'
+    parse:
+      regex: '^[A-Z][a-z ]+? (?:authenticating|invalid) user (?P<user>.*) (?P<client>\S+) port \d+(?:: [\w ]+)?(?: \[preauth\])?$'
+    labels: [host]
+    private: [user]
+    count:
+      - by: [host, client, user]
+        title: Wer hat es versucht
+        new: ignore
+      # If SSH can be reached from the internet, this comes every day; raise it or leave it out.
+      - by: [host, client]
+        title: Adresse
+        new: ignore
+        burst: { lines: 10, within: 10m }
+
+field_names:
+  host: Rechner
+  client: Adresse
+  user: Benutzer
+
+schedule:
+  time: '07:00'
+  period: 24h
+  timezone: Europe/Berlin
+
+known: []
+  # - label: Eigene Überwachung
+  #   match: { client: 192.168.1.10 }
+
+privacy:
+  replace: all
+
+claude:
+  model: sonnet
+  language: de
+  hints: |
+    Nextcloud ist von außen erreichbar, SSH nur aus dem Heimnetz.
+
+# All optional. Without one, the reports are only in the web interface.
+delivery:
+  # pushover: {} # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # ntfy: # NTFY_TOPIC in .env
+  #   server: https://ntfy.sh
+
+web:
+  port: 8080

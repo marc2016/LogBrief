@@ -1,0 +1,34 @@
+// Runs next to Pi-hole: reads its logs and delivers them to the Alloy on the machine with
+// Loki, which has receiver.alloy.
+
+loki.source.file "pihole" {
+  targets = [{
+    __path__ = "/pihole-logs/{pihole,FTL}.log",
+  }]
+  file_match {
+    enabled = true
+  }
+  // The lines get the time at which they are read, because those of Pi-hole have neither a
+  // year nor a time zone. So what was there before the first start is left out.
+  tail_from_end = true
+  forward_to    = [loki.process.pihole.receiver]
+}
+
+loki.process "pihole" {
+  // Each question fills several lines. Only the question itself and what was blocked are
+  // needed; answers and forwarding stay on this machine.
+  stage.match {
+    selector            = "{filename=~\".*/pihole.log\"} !~ `\\d+ \\S+/\\d+ (query\\[|gravity blocked |regex denied |exactly denied |blocked upstream )`"
+    action              = "drop"
+    drop_counter_reason = "not_needed"
+  }
+  forward_to = [loki.write.receiver.receiver]
+}
+
+loki.write "receiver" {
+  endpoint {
+    url = sys.env("RECEIVER") + "/loki/api/v1/push"
+    // Try for as long as it takes, so that nothing is lost while the other machine is off.
+    max_backoff_retries = 0
+  }
+}

@@ -1,0 +1,4 @@
+- [x] 1.1 Read one address from all queries, with tests
+- [x] 1.2 The page, with links from reports and logs, with tests
+- [x] 1.3 A link on the map
+- [x] 1.4 README

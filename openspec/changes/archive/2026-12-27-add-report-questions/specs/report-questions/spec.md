@@ -55,3 +55,14 @@ Only the pages of LogBrief themselves SHALL be able to ask, with the password if
 
 - **WHEN** a question does not have the token of the page
 - **THEN** it is refused and Claude is not started
+
+### Requirement: Nothing more than for the report
+
+A question SHALL NOT give Claude more than the rating of a report gets: queries kept from Claude and
+queries that no longer exist SHALL be left out, and values of private fields SHALL be replaced, also
+in the headline, the question itself and earlier answers.
+
+#### Scenario: A private user name in an earlier answer
+
+- **WHEN** an answer named a user, `user` is private, and somebody asks again
+- **THEN** Claude gets a placeholder for it
