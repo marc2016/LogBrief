@@ -16,7 +16,8 @@ import * as ui from './ui.ts';
 
 const path = '/known';
 /** The pages with such links. Nothing else may be where the form leads back to. */
-const origins = /^\/(?:reports\/[\d_-]{1,20}|logs\?[\w=&%+.*-]{0,1000})?(?:#numbers-\d{1,3})?$/;
+const origins =
+  /^\/(?:reports\/[\d_-]{1,20}(?:_week)?|logs\?[\w=&%+.*-]{0,1000})?(?:#numbers-\d{1,3})?$/;
 const longest = 200;
 
 // A network would hide far more than the line it was found in, and anyone can write one into a

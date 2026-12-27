@@ -7,10 +7,11 @@ import type { Config, Secrets } from './config.ts';
 import { type Delivered, deliver } from './delivery.ts';
 import { knownFilter } from './known.ts';
 import type { Loki, LokiSeries } from './loki.ts';
-import { updateOrigins } from './origins.ts';
+import { type FindOrigin, updateOrigins } from './origins.ts';
 import { originsSince, updateOwnAddress } from './own.ts';
 import { createPrivacy } from './privacy.ts';
 import {
+  type Draft,
   draftReport,
   failureReport,
   finishReport,
@@ -64,13 +65,18 @@ export async function send(
 }
 
 /** Sends a report that is not about logs, because something went wrong. */
-export async function reportFailure(options: RunOptions, error: unknown): Promise<RunResult> {
+export async function reportFailure(
+  options: RunOptions,
+  error: unknown,
+  kind?: 'week',
+): Promise<RunResult> {
   const { config, now } = options;
   const window = { start: now - config.schedule.period, end: now };
-  return finish(options, failureReport(config, now, window, 'failed', [messageOf(error)]));
+  const report = failureReport(config, now, window, 'failed', [messageOf(error)]);
+  return finish(options, { ...report, kind });
 }
 
-async function finish(options: RunOptions, report: Report): Promise<RunResult> {
+export async function finish(options: RunOptions, report: Report): Promise<RunResult> {
   const { config, now, log } = options;
   if (options.dryRun) return { report, arrived: false };
   const { directory, keep_days: keepDays } = config.storage;
@@ -90,8 +96,48 @@ async function finish(options: RunOptions, report: Report): Promise<RunResult> {
   return { report, arrived: arrived && (delivers || saved) };
 }
 
+/** Downloads what tells about addresses if it is time to, and gives access to it. */
+export async function readyOrigins(
+  { config, now, log }: Pick<RunOptions, 'config' | 'now' | 'log'>,
+  start: number,
+): Promise<FindOrigin> {
+  const { directory } = config.storage;
+  await Promise.all([
+    config.origin.enabled && updateOrigins(directory, log),
+    config.blocklist.enabled && updateBlocklist(directory, log),
+    updateOwnAddress(config, now, log),
+  ]);
+  return originsSince(config, start);
+}
+
+/** Adds the origins of addresses and the rating, then keeps and sends the report. */
+export async function rateAndFinish(
+  options: RunOptions,
+  draft: Draft,
+  findOrigin: FindOrigin,
+): Promise<RunResult> {
+  const { config, secrets, log } = options;
+  draft.origins = originsOf(draft, findOrigin);
+  let rating: Rating | { failed: string } | undefined;
+  if (config.claude.enabled && secrets.claude) {
+    try {
+      rating = await rate(summaryForClaude(visibleForClaude(draft, config), config), {
+        config: config.claude,
+        secret: secrets.claude,
+        privacy: createPrivacy(config.privacy),
+        command: options.claudeCommand ?? (await claudeCode(config.storage.directory, log)),
+      });
+    } catch (error) {
+      if (!(error instanceof ClaudeError)) throw error;
+      log(`Claude: ${error.message}`);
+      rating = { failed: error.message };
+    }
+  }
+  return finish(options, finishReport(draft, rating));
+}
+
 export async function runOnce(options: RunOptions): Promise<RunResult> {
-  const { config, secrets, loki, now, log } = options;
+  const { config, loki, now, log } = options;
   const t = texts[config.claude.language];
   const { period } = config.schedule;
   const problems: string[] = [];
@@ -153,34 +199,10 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const days = config.compare.remember_days;
   const compared = results.map((result) => compare(result, state.queries[result.name], days));
   const start = Math.min(...results.map((result) => result.window.start));
-  const { directory } = config.storage;
-  await Promise.all([
-    config.origin.enabled && updateOrigins(directory, log),
-    config.blocklist.enabled && updateBlocklist(directory, log),
-    updateOwnAddress(config, now, log),
-  ]);
-  const findOrigin = originsSince(config, start);
+  const findOrigin = await readyOrigins(options, start);
   const draft = draftReport(config, now, { start, end: now }, compared, failures, findOrigin);
   draft.problems.unshift(...problems);
-  draft.origins = originsOf(draft, findOrigin);
-
-  let rating: Rating | { failed: string } | undefined;
-  if (config.claude.enabled && secrets.claude) {
-    try {
-      rating = await rate(summaryForClaude(visibleForClaude(draft, config), config), {
-        config: config.claude,
-        secret: secrets.claude,
-        privacy: createPrivacy(config.privacy),
-        command: options.claudeCommand ?? (await claudeCode(config.storage.directory, log)),
-      });
-    } catch (error) {
-      if (!(error instanceof ClaudeError)) throw error;
-      log(`Claude: ${error.message}`);
-      rating = { failed: error.message };
-    }
-  }
-
-  const done = await finish(options, finishReport(draft, rating));
+  const done = await rateAndFinish(options, draft, findOrigin);
   // What nobody has been told yet must count as new again in the next run.
   if (done.arrived) saveState(statePath(config.storage.directory), remember(state, results, days));
   return done;

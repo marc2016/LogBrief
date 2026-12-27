@@ -14,6 +14,25 @@ export interface ReportEntry {
   fields: [string, string][];
   count: number;
   isNew: boolean;
+  /** Only in weekly reports. */
+  week?: Development | undefined;
+}
+
+/** How the lines per day develop over a week. */
+export interface Development {
+  /** The average of this week. */
+  perDay: number;
+  /** The average of the week before, if enough of its days have logs. */
+  before?: number | undefined;
+  /** Clearly more or less than the week before. */
+  trend?: 'more' | 'less' | undefined;
+  /** Going up or down from day to day. */
+  steady?: 'up' | 'down' | undefined;
+}
+
+export interface Day extends Window {
+  /** Missing if there were no logs at all. */
+  count?: number | undefined;
 }
 
 export interface ReportCount {
@@ -34,7 +53,10 @@ export interface ReportSection {
   known: number;
   /** Missing in reports from before there were graphs, and if Loki could not count it. */
   timeline?: Timeline | undefined;
+  /** In a weekly report only the values that rose. */
   counts: ReportCount[];
+  /** Only in weekly reports: the days of both weeks, the oldest first. */
+  week?: (Development & { days: Day[] }) | undefined;
 }
 
 export interface Notable extends ReportEntry {
@@ -52,8 +74,8 @@ export interface Outage {
 
 export interface Report {
   version: 1;
-  /** Set for a message between the daily reports: what it is about. */
-  kind?: 'logs' | 'new' | 'test' | undefined;
+  /** Set for a weekly report, and for a message between the reports: what it is about. */
+  kind?: 'logs' | 'new' | 'test' | 'week' | undefined;
   /** The text of such a message. */
   note?: string | undefined;
   /** When it was made, in seconds since 1970. */
@@ -81,7 +103,7 @@ export interface QueryFailure {
   reason: string;
 }
 
-type Draft = Omit<Report, 'kind' | 'note' | 'status' | 'headline' | 'rating'>;
+export type Draft = Omit<Report, 'status' | 'headline' | 'rating'>;
 
 export const countTitle = (config: Config, query: Query, count: Query['count'][number]) =>
   count.title ?? count.by.map((field) => fieldName(config, query, field)).join(', ');
@@ -200,6 +222,15 @@ export function originsOf(
   );
 }
 
+const rounded = (average: number) =>
+  average < 10 ? Math.round(average * 10) / 10 : Math.round(average);
+
+const development = ({ perDay, before, steady }: Development) => ({
+  average_per_day: rounded(perDay),
+  week_before_per_day: before === undefined ? null : rounded(before),
+  ...(steady && { steadily: steady }),
+});
+
 /** A report without the queries that Claude does not get, and those that nobody knows any more. */
 export function visibleForClaude<T extends Draft>(report: T, { queries }: Config): T {
   const isVisible = (name: string | undefined) =>
@@ -258,11 +289,27 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
     });
   const shown = ([name, value]: [string, string]) =>
     [name, isPrivate(name) ? new PrivateValue(value) : value] as const;
-  const entry = ({ fields, count, isNew }: ReportEntry) => ({
+  const entry = ({ fields, count, isNew, week }: ReportEntry) => ({
     ...Object.fromEntries([...fields.map(shown), ...origins(fields)]),
     lines: count,
     ...(isNew ? { new: true } : {}),
+    ...(week && development(week)),
   });
+  if (draft.kind === 'week')
+    return {
+      weekly: true,
+      problems: draft.problems,
+      queries: draft.sections.map(({ title, week, counts }) => ({
+        title,
+        ...(week && development(week)),
+        lines_per_day: week?.days.map(({ count }) => count ?? null),
+        rising_values: counts.map((count) => ({
+          by: count.title,
+          how_many: count.different,
+          top: count.entries.map(entry),
+        })),
+      })),
+    };
   return {
     period_hours: Math.round((draft.window.end - draft.window.start) / 360) / 10,
     alerts: draft.alerts.slice(0, 50).map((one) => ({ what: one.title, ...entry(one) })),
@@ -288,6 +335,16 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
 const order: Status[] = ['ok', 'unrated', 'attention', 'critical', 'failed'];
 const worse = (a: Status, b: Status) => (order.indexOf(a) >= order.indexOf(b) ? a : b);
 
+/** Names what rises in a weekly report. */
+function weekHeadline({ sections, language }: Draft): string {
+  const rising = sections.filter(
+    ({ week, counts }) =>
+      week?.trend === 'more' || week?.steady === 'up' || counts.some((one) => one.different > 0),
+  );
+  const t = texts[language].week;
+  return rising.length > 0 ? t.rising(rising.map(({ title }) => title)) : t.noTrends;
+}
+
 /** Adds the rating, or the reason why there is none. */
 export function finishReport(
   draft: Draft,
@@ -295,6 +352,7 @@ export function finishReport(
 ): Report {
   const t = texts[draft.language];
   const report: Report = { ...draft, status: 'unrated', headline: t.numbersOnly };
+  if (draft.kind === 'week') report.headline = weekHeadline(draft);
   if (rating && 'failed' in rating) {
     report.problems = [...draft.problems, t.claudeFailed(rating.failed)];
     report.headline = t.unratedHeadline;
@@ -446,8 +504,11 @@ export function formatters(report: Pick<Report, 'language' | 'timezone'>) {
     day: '2-digit',
     month: '2-digit',
   });
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', signDisplay: 'always' });
   return {
     number: (value: number) => number.format(value),
+    average: (value: number) => number.format(rounded(value)),
+    percent: (value: number) => percent.format(value),
     date: (seconds: number) => date.format(seconds * 1_000),
     time: (seconds: number) => time.format(seconds * 1_000),
   };
@@ -455,7 +516,30 @@ export function formatters(report: Pick<Report, 'language' | 'timezone'>) {
 
 export function reportTitle({ kind, language, status }: Report): string {
   const t = texts[language];
-  return `LogBrief: ${kind === 'test' ? t.testTitle : t.status[status]}`;
+  const name = kind === 'week' ? `LogBrief, ${t.week.name}` : 'LogBrief';
+  return `${name}: ${kind === 'test' ? t.testTitle : t.status[status]}`;
+}
+
+/** The share by which something became more, or less if it is negative. */
+export function changeOf(total: number, before: number | undefined): number | undefined {
+  if (!before) return undefined;
+  return Math.round((total / before - 1) * 100) / 100 || undefined;
+}
+
+/** The development in words, such as: 40 a day, week before: 20, +100%. */
+export function describeWeek(
+  { perDay, before, steady }: Development,
+  report: Pick<Report, 'language' | 'timezone'>,
+): string[] {
+  const t = texts[report.language].week;
+  const { average, percent } = formatters(report);
+  const change = changeOf(perDay, before);
+  return [
+    t.perDay(average(perDay)),
+    before !== undefined && t.before(average(before)),
+    change !== undefined && percent(change),
+    steady && t.steady[steady],
+  ].filter((one) => typeof one === 'string');
 }
 
 const shownNotable = 20;
@@ -465,7 +549,7 @@ export function renderText(report: Report): string {
   const t = texts[report.language];
   const { number, time } = formatters(report);
   // Under the heading "Source", the word does not have to be in front of every address.
-  const entry = ({ fields, count }: ReportEntry, title: string) => {
+  const entry = ({ fields, count, week }: ReportEntry, title: string) => {
     const [first] = fields;
     const shown = (value: string) => {
       const origin = originIn(report, value);
@@ -475,7 +559,7 @@ export function renderText(report: Report): string {
       fields.length === 1 && first![0] === title
         ? shown(first![1])
         : fields.map(([name, value]) => `${name} ${shown(value)}`).join(', ');
-    return `${values} (${number(count)}×)`;
+    return `${values} (${week ? describeWeek(week, report).join(', ') : `${number(count)}×`})`;
   };
   const notable = (heading: string, mark: string, list: Notable[]) => {
     const titleOf = (one: Notable) => notableTitle(report.language, heading, one);
@@ -512,6 +596,7 @@ export function renderText(report: Report): string {
   if (report.sections.length > 0) blocks.push(`${t.numbers}, ${period(report.window)}`);
   for (const section of report.sections) {
     const extras = [
+      ...(section.week ? describeWeek(section.week, report) : []),
       section.previousTotal !== undefined && t.previously(number(section.previousTotal)),
       section.known > 0 && t.leftOut(number(section.known)),
       section.window.start !== report.window.start && period(section.window),
@@ -521,7 +606,7 @@ export function renderText(report: Report): string {
     ];
     for (const count of section.counts) {
       if (count.entries.length === 0) continue;
-      lines.push(`  ${count.title}`);
+      lines.push(`  ${section.week ? t.week.more(count.title) : count.title}`);
       for (const one of count.entries)
         lines.push(`  - ${entry(one, count.title)}${one.isNew ? ` [${t.newMark}]` : ''}`);
       const rest = count.different - count.entries.length;

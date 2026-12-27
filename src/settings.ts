@@ -27,6 +27,7 @@ import {
   valueAt,
   yamlPaths,
 } from './config.ts';
+import { weekdays } from './schedule.ts';
 
 type Kind =
   | 'text'
@@ -121,6 +122,12 @@ export const sections = {
         { path: 'schedule.time', kind: 'time' },
         { path: 'schedule.period', kind: 'duration', pattern: longPeriod },
         { path: 'schedule.timezone', kind: 'timezone' },
+        {
+          path: 'schedule.weekly',
+          kind: 'select',
+          // The week begins on Monday here.
+          options: ['off', ...weekdays.slice(1), weekdays[0]],
+        },
         { path: 'compare.remember_days', kind: 'number', range: [0, 365] },
         { path: 'storage.keep_days', kind: 'number', range: [1, 3_650] },
       ],

@@ -62,6 +62,24 @@ is not asked for that; the next daily report has it again, with the rating.
 The same goes for a count with a `burst`, when many lines with the same values come within a short
 time, such as failed logins from one address.
 
+### Weekly report
+
+Every Monday a weekly report follows the daily one. It shows what the comparison with the day
+before cannot: numbers that grow slowly. For each query it has the lines per day of the last seven
+days next to those of the week before, and lists up to five values per count that rose, for example
+a service with more errors every day.
+
+- **More** means at least half as much again per day, and more than chance. **Rising over the week**
+  means that it goes up from day to day; a single peak does not count.
+- Days without logs are left out of the averages, and so are the days next to them. If fewer than three days of a week have logs, for example because
+  Loki keeps only a few days, there is no comparison with the week before.
+- Counts with `new: ignore` are listed only with values that were there the week before.
+- Loki counts each of the 14 days for it, and Claude rates it like a daily report.
+
+`schedule.weekly` sets another day or turns it `off`. To see one right away:
+`docker compose exec logbrief logbrief run --weekly --dry-run`, without `--dry-run` it is also
+kept and sent.
+
 ## Getting started
 
 You need Docker, a Loki with logs in it, and a Claude subscription or an API key.
@@ -129,7 +147,7 @@ report at once.
 | `templates`   | Which of the queries that LogBrief brings along are used (`detect`, `off`)            |
 | `queries`     | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count       |
 | `field_names` | What the fields are called in the report                                              |
-| `schedule`    | Time, period and time zone                                                            |
+| `schedule`    | Time, period and time zone, and the day of the weekly report (`weekly`)               |
 | `watch`       | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)         |
 | `compare`     | For how many days something counts as seen                                            |
 | `known`       | Devices and addresses that are not reported                                           |
@@ -243,6 +261,9 @@ Graphs show for each query of a report when its lines came, and its total next t
 last 30 days. On the logs page, a graph counts all lines that match the search, not only the ones
 listed. Point at a column or tap it for its number, or open the table below the graph. Reports
 from before there were graphs only take part in the comparison.
+
+A weekly report has the days of both weeks in one graph. The start page links to it for a day,
+afterwards it is among the reports.
 
 The button on the start page makes a report at once and sends it like the daily one, which still
 comes at its time. Each one uses some of your Claude subscription or API credit. Without a

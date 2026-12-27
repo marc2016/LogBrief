@@ -1125,6 +1125,9 @@
     .sm\:flex {
       display: flex;
     }
+    .sm\:hidden {
+      display: none;
+    }
     .sm\:table-cell {
       display: table-cell;
     }

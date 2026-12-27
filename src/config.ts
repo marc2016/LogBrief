@@ -4,6 +4,7 @@ import { BlockList, isIP } from 'node:net';
 import { type Document, LineCounter, parseDocument } from 'yaml';
 import { z } from 'zod';
 import { examples } from './examples.ts';
+import { weekdays } from './schedule.ts';
 
 export class ConfigError extends Error {
   readonly problems: string[];
@@ -166,6 +167,10 @@ const schema = z
           .string()
           .refine(isTimezone, 'must be a time zone such as Europe/Berlin')
           .default('UTC'),
+        // The day on which the weekly report follows the daily one.
+        weekly: z
+          .enum(['off', ...weekdays], { error: 'must be off or a day such as monday' })
+          .default('monday'),
       })
       .prefault({}),
     // Checks between the daily runs.
