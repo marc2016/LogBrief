@@ -145,7 +145,12 @@ export function mapView(language: Language, hasQueries: boolean): Html {
     <section class="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm">
       <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
         <h2 id="chosen" class="leading-snug font-semibold wrap-anywhere"></h2>
-        <span id="clear" hidden>${ui.quietButton(t.clear)}</span>
+        <div class="flex flex-wrap gap-2">
+          <span id="about" hidden
+            >${ui.linkButton('/map', html`${texts[language].address.about}${ui.icon('arrow-right')}`)}</span
+          >
+          <span id="clear" hidden>${ui.quietButton(t.clear)}</span>
+        </div>
       </div>
       <div class="px-2 sm:px-4">
         ${ui.table(

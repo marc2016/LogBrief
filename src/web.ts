@@ -11,6 +11,8 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
+import { isIP } from 'node:net';
+import { readAddress } from './address.ts';
 import { blocklistFailure } from './blocklist.ts';
 import { clean } from './clean.ts';
 import { fieldName, queryFields } from './config.ts';
@@ -22,6 +24,7 @@ import { mapData, mapFiles, mapPolicy, mapView } from './map-page.ts';
 import { readLogo } from './logos.ts';
 import { type FindOrigin, originsFailure, originText } from './origins.ts';
 import { originsSince } from './own.ts';
+import { isInternal } from './privacy.ts';
 import {
   formatters,
   type Notable,
@@ -73,6 +76,9 @@ const icons = new Map([
 ]);
 const periods = [1, 6, 24, 72, 168];
 const lineLimit = 200;
+/** How far back the page of an address can look, in days. Loki may keep less. */
+const addressPeriods = [1, 7, 30];
+const isAddress = (text: string) => isIP(text) !== 0 && !text.includes('%');
 /** With fewer days there is nothing to compare. */
 const fewestDays = 3;
 
@@ -175,7 +181,8 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
     const service = findService(value);
     const below = (text: string) =>
       html`<span class="block text-xs whitespace-normal text-muted-foreground">${text}</span>`;
-    const content = html`${value || '–'}${after}${
+    const shown = isAddress(value) ? ui.textLink(`/addresses/${value}`, value) : value || '–';
+    const content = html`${shown}${after}${
       service && service.name !== value && below(service.name)
     }${from && below(from)}${
       origin?.listed && html`<span class="mt-1 block">${ui.state('warning', t.listed)}</span>`
@@ -654,6 +661,120 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       ${result}`;
   }
 
+  /** Everything about one address, from all queries. */
+  async function addressView(address: string, parameters: URLSearchParams): Promise<Html> {
+    const asked = Number(parameters.get('days'));
+    const days = addressPeriods.includes(asked) ? asked : 7;
+    const end = clock();
+    const window = { start: end - days * 86_400, end };
+    const { sections, failures } = await readAddress(loki, config, address, window);
+    const findOrigin = originsSince(config, window.start);
+    const origin = findOrigin(address);
+    const service = findService(address);
+    const about = [
+      service && service.name !== address && service.name,
+      origin ? originText(origin, language) : isInternal(address) && t.map.lan,
+    ].filter(Boolean);
+    const fact = (name: string, value: string) =>
+      html`<div class="grid gap-1">
+        <dt class="text-muted-foreground">${name}</dt>
+        <dd class="font-medium tabular-nums">${value}</dd>
+      </div>`;
+    const hours = String(Math.min(days * 24, periods.at(-1)!));
+    return html`${ui.card(html`
+      ${ui.cardContent(
+        html`${ui.serviceTile(service)}
+          <div class="grid min-w-0 gap-1">
+            <h1
+              class="text-xl leading-tight font-semibold tracking-tight wrap-anywhere sm:text-2xl"
+            >
+              ${address}
+            </h1>
+            ${about.length > 0 && html`<p class="text-muted-foreground">${about.join(' · ')}</p>`}
+            ${origin?.listed && ui.state('warning', t.listed)}
+          </div>`,
+        'flex items-start gap-4',
+      )}
+      ${
+        sections.length > 0 &&
+        ui.cardContent(
+          html`<dl class="flex flex-wrap gap-x-10 gap-y-3 text-sm">
+            ${fact(t.address.first, time(Math.min(...sections.map(({ first }) => first))))}
+            ${fact(t.address.last, time(Math.max(...sections.map(({ last }) => last))))}
+          </dl>`,
+        )
+      }
+      ${ui.cardContent(
+        html`<nav aria-label="${w.period}" class="-mx-2 flex gap-1 sm:-mx-3">
+            ${addressPeriods.map((one) =>
+              ui.navLink(
+                `/addresses/${address}?days=${one}`,
+                one === 1 ? w.hours(24) : w.days(one),
+                one === days,
+              ),
+            )}
+          </nav>
+          <p class="text-sm text-muted-foreground">${t.address.note}</p>`,
+        'grid gap-3 border-t pt-5',
+      )}
+    `)}
+    ${
+      failures.length > 0 &&
+      ui.alert(
+        'attention',
+        t.problems,
+        html`<ul class="grid list-disc gap-1 pl-4">
+          ${failures.map(
+            ({ query, reason }) =>
+              html`<li class="wrap-anywhere">
+                ${t.queryFailed(query.title ?? query.name, reason)}
+              </li>`,
+          )}
+        </ul>`,
+      )
+    }
+    ${sections.length === 0 && failures.length === 0 && message(t.address.nothing)}
+    ${
+      sections.length > 0 &&
+      html`<div class="grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-3 sm:gap-6">
+        ${sections.map((section, i) =>
+          ui.numberCard(
+            `#numbers-${i}`,
+            section.title,
+            number(section.total),
+            false,
+            t.address.lastAt(time(section.last)),
+          ),
+        )}
+      </div>`
+    }
+    ${sections.map((section, i) => {
+      const { name, title, first, last, timeline, counts } = section;
+      const search = new URLSearchParams({ query: name, hours, text: address });
+      return html`<div id="numbers-${i}">
+        ${ui.card(
+          html`${ui.cardHeader(
+            title,
+            first === last ? time(first) : `${time(first)} – ${time(last)}`,
+            ui.linkButton(
+              `/logs?${search.toString()}`,
+              html`${w.showLines}${ui.icon('arrow-right')}`,
+            ),
+          )}
+          ${ui.cardContent(timelineGraph(w.linesPer(timeline.step), timeline, window))}
+          ${
+            counts.length > 0 &&
+            ui.cardContent(
+              // Without the column of the address, a row says too little to be marked as known.
+              counts.map((count) => countView(count, '', counts.length === 1, findOrigin, '')),
+              'grid gap-6 lg:grid-cols-2 lg:gap-x-10',
+            )
+          }`,
+        )}
+      </div>`;
+    })}`;
+  }
+
   async function answer(url: URL): Promise<Html> {
     const path = url.pathname;
     if (path === '/') {
@@ -725,6 +846,9 @@ export function createHandler({ settings, loki, runs, now }: WebOptions): Reques
       return page(t.map.name, path, mapView(language, hasQueries));
     }
     if (path === '/logs') return page(w.logs, path, await logs(url.searchParams));
+    const address = /^\/addresses\/([\da-f:.]+)$/i.exec(path)?.[1];
+    if (address && isAddress(address))
+      return page(address, '', await addressView(address, url.searchParams));
     const name = /^\/reports\/([\d_-]+)$/.exec(path)?.[1];
     const report = name && readReport(directory, name);
     if (!report) throw new NotFound();

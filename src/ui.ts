@@ -219,6 +219,14 @@ export const linkButton = (href: string, content: Html | string) =>
     >${content}</a
   >`;
 
+/** A value that leads to more about it. */
+export const textLink = (href: string, text: string) =>
+  html`<a
+    href="${href}"
+    class="rounded-sm underline decoration-border underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+    >${text}</a
+  >`;
+
 /** Only an icon, for tables; the name is for the mouse and for screen readers. */
 export const iconLink = (href: string, name: keyof typeof shapes, title: string) =>
   html`<a

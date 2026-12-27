@@ -252,6 +252,17 @@ At first it can be reached only from the machine itself. For the home network, s
 `WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
 the internet.
 
+### Addresses
+
+Tap an IP address in a report, in the logs or on the map to see everything about it on one page:
+country and provider, its first and last line, how often each query found it and when, the services
+it reached, and what the firewall or the intrusion prevention said about it. Own devices have such
+a page as well, and known ones are not left out there.
+
+The page looks back 7 days, or 24 hours or 30 days if you choose so. It can only show what Loki
+still has; the example for IPFire keeps 31 days. It finds the address where it is a field of a
+query, not in the rest of a line.
+
 ### Map
 
 The map shows who connected from where to which service in the last 24 hours, in three views: a
