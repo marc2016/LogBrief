@@ -9,6 +9,7 @@ import {
   type SecretName,
   secretNames,
 } from './config.ts';
+import { loadCertificates } from './certificates.ts';
 import { type Channel, channelsOf, deliver } from './delivery.ts';
 import { type Html, html } from './html.ts';
 import { fetchLogo, hasLogo, type LogoError, logoAddresses } from './logos.ts';
@@ -499,6 +500,37 @@ export function createSettingsPages(
     );
   }
 
+  /** What came out for each domain in the last check. */
+  function certificateList(): Html | false {
+    if (!config.certificates.enabled) return false;
+    const domains = Object.entries(loadCertificates(config.storage.directory));
+    const date = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', {
+      timeZone: config.schedule.timezone,
+      dateStyle: 'medium',
+    });
+    return ui.card(html`
+      ${ui.cardHeader(t.checked.title, domains.length === 0 ? t.checked.nothing : undefined)}
+      ${
+        domains.length > 0 &&
+        ui.cardContent(
+          html`<ul class="divide-y">
+            ${domains.map(
+              ([domain, { expires, failure }]) =>
+                html`<li class="grid gap-0.5 py-3 first:pt-0 last:pb-0">
+                  <span class="text-sm font-medium wrap-anywhere">${domain}</span>
+                  ${
+                    failure !== undefined
+                      ? note(texts[language].certificates.unreadable(failure))
+                      : expires !== undefined && note(t.checked.until(date.format(expires * 1_000)))
+                  }
+                </li>`,
+            )}
+          </ul>`,
+        )
+      }
+    `);
+  }
+
   /** Sends a test message with what is saved, once, because somebody is waiting for it. */
   async function test({ channel = '', secrets }: Group): Promise<Page> {
     const missing = secrets.filter((name) =>
@@ -578,7 +610,7 @@ export function createSettingsPages(
             ${elsewhere?.map((problem) => html`<p class="wrap-anywhere">${problem}</p>`)}`,
         )
       }
-      ${section === 'known' && knownList()}
+      ${section === 'known' && knownList()} ${section === 'certificates' && certificateList()}
       <form method="post" action="/settings/${section}" class="grid gap-4 sm:gap-6">
         ${hidden}
         ${
@@ -623,6 +655,8 @@ export function createSettingsPages(
         return t.entries(known.length);
       case 'services':
         return t.assigned(Object.keys(services).length);
+      case 'certificates':
+        return config.certificates.enabled ? t.on : t.off;
       case 'privacy':
         return typeof privacy.replace === 'string'
           ? t.options[privacy.replace]!
