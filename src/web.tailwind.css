@@ -3,6 +3,8 @@
 @source './ui.ts';
 @source './web.ts';
 @source './settings-page.ts';
+@source './known-page.ts';
+@source './correction-page.ts';
 @source './map-page.ts';
 @source './map/page.js';
 

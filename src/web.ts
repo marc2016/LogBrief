@@ -1,6 +1,6 @@
 // A small web interface: the last report, older ones, the logs and the settings. It changes
-// nothing but the settings, which include what is known, starts reports, sends test messages and
-// has Claude answer questions.
+// nothing but the settings, which include what is known, and what is wrong in the ratings, starts
+// reports, sends test messages and has Claude answer questions.
 // Everything from logs is escaped, and the pages allow no scripts, except for the map, which
 // allows only those of LogBrief.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -18,6 +18,7 @@ import { blocklistFailure } from './blocklist.ts';
 import { clean } from './clean.ts';
 import { fieldName, queryFields } from './config.ts';
 import { connectionsOf, readConnections } from './connections.ts';
+import { anchorOf, createCorrectionPages } from './correction-page.ts';
 import { Html, html } from './html.ts';
 import { createKnownPages, fieldsOf, type Row } from './known-page.ts';
 import type { Loki, LokiGroups, LokiLines, LokiSeries } from './loki.ts';
@@ -30,6 +31,7 @@ import { askedLately, longestQuestion, type Questions } from './questions.ts';
 import {
   changeOf,
   type Day,
+  certificateText,
   describeWeek,
   type Development,
   formatters,
@@ -178,6 +180,7 @@ export function createHandler(options: WebOptions): RequestListener {
     settings.findTemplates(loki, clock()),
   );
   const knownPages = createKnownPages(settings, token);
+  const correctionPages = createCorrectionPages(settings, token);
 
   const message = (text: string) => ui.card(ui.cardContent(html`<p>${text}</p>`));
 
@@ -569,12 +572,13 @@ export function createHandler(options: WebOptions): RequestListener {
     return html`${ui.card(html`
       ${ui.cardContent(
         html`${ui.medal(report.status, true)}
-          <div class="grid min-w-0 gap-2">
+          <div id="${anchorOf('rating')}" class="grid min-w-0 gap-2">
             ${ui.state(report.status, t.status[report.status])}
             <h1 class="text-xl leading-tight font-semibold tracking-tight text-balance sm:text-2xl">
               ${report.headline}
             </h1>
             ${rating && html`<p class="text-muted-foreground">${rating.summary}</p>`}
+            ${rating && correctionPages.mark(report, 'rating')}
             ${report.note && html`<p class="text-sm text-muted-foreground">${report.note}</p>`}
           </div>`,
         'flex flex-col gap-4 sm:flex-row',
@@ -588,6 +592,18 @@ export function createHandler(options: WebOptions): RequestListener {
       )}
     `)}
     ${notable(t.isNew, 'attention', report.alerts, findOrigin, path)}
+    ${
+      report.certificates?.length &&
+      ui.alert(
+        'attention',
+        t.certificates.title,
+        html`<ul class="grid list-disc gap-1 pl-4">
+          ${report.certificates.map(
+            (one) => html`<li class="wrap-anywhere">${certificateText(one, report)}</li>`,
+          )}
+        </ul>`,
+      )
+    }
     ${
       report.problems.length > 0 &&
       ui.alert(
@@ -609,8 +625,8 @@ export function createHandler(options: WebOptions): RequestListener {
               </p>`
             : html`<ol class="grid gap-5">
                 ${rating.findings.map(
-                  (finding) =>
-                    html`<li class="flex gap-3">
+                  (finding, i) =>
+                    html`<li id="${anchorOf(i)}" class="flex gap-3">
                       ${ui.medal(finding.severity)}
                       <div class="grid min-w-0 flex-1 gap-1 pt-1 text-sm">
                         <h3 class="text-base leading-snug font-medium">
@@ -631,6 +647,7 @@ export function createHandler(options: WebOptions): RequestListener {
                             ${stepList(stepTexts(language, [{ guide: finding.steps }]))}
                           </details>`
                         }
+                        ${correctionPages.mark(report, i)}
                       </div>
                     </li>`,
                 )}
@@ -731,7 +748,7 @@ export function createHandler(options: WebOptions): RequestListener {
     const list = reportList(listReports(directory));
     if (!list) return message(w.noReport);
     return html`<h1 class="text-2xl font-semibold tracking-tight">${w.reports}</h1>
-      ${list}`;
+      ${correctionPages.card()}${list}`;
   }
 
   async function logs(parameters: URLSearchParams): Promise<Html> {
@@ -1041,6 +1058,13 @@ export function createHandler(options: WebOptions): RequestListener {
       if (!form) throw new NotFound();
       return page(t.known.title, path, form);
     }
+    if (path === '/correct') {
+      const form = correctionPages.show(url.searchParams);
+      if (!form) throw new NotFound();
+      return page(t.corrections.title, '/reports', form);
+    }
+    if (path === '/corrections')
+      return page(t.corrections.name, '/reports', correctionPages.list());
     if (path === '/reports') return page(w.reports, path, reports());
     if (path === '/map') {
       const hasQueries = config.queries.some((query) => connectionsOf(query) !== undefined);
@@ -1111,7 +1135,10 @@ export function createHandler(options: WebOptions): RequestListener {
       request.method === 'POST' &&
       (starting ||
         asking ||
-        (password && (settingsPages.takes(address) || knownPages.takes(address))));
+        (password &&
+          (settingsPages.takes(address) ||
+            knownPages.takes(address) ||
+            correctionPages.takes(address))));
     if (!sent && request.method !== 'GET' && request.method !== 'HEAD') {
       response.setHeader('allow', 'GET, HEAD');
       return send(405, 'text/plain', 'Only GET');
@@ -1145,6 +1172,11 @@ export function createHandler(options: WebOptions): RequestListener {
         const result = knownPages.take(form);
         if ('content' in result)
           return send(422, 'text/html', page(t.known.title, '', result.content).text);
+        location = result.location;
+      } else if (correctionPages.takes(address)) {
+        const result = correctionPages.take(form);
+        if ('content' in result)
+          return send(422, 'text/html', page(t.corrections.title, '/reports', result.content).text);
         location = result.location;
       } else {
         const result = await settingsPages.take(address, form);

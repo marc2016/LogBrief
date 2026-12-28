@@ -1,0 +1,3 @@
+- [x] 1.1 The short version from fixed texts and numbers, in German and English, with tests
+- [x] 1.2 The settings `link` and `full`, also in the web interface, with tests
+- [x] 1.3 README and example configuration

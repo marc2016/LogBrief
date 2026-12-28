@@ -9,8 +9,9 @@ What Claude gets to see, what it can do, and what is accepted from it.
 ### Requirement: Claude gets only counts
 
 LogBrief SHALL start Claude Code without tools, settings and extensions, in an empty
-directory, and with no secret but its own. For the rating, Claude SHALL get the summary only, for
-questions also counts over time, and never log lines. Texts from logs SHALL NOT be able to make
+directory, and with no secret but its own. For the rating, Claude SHALL get the summary and the
+corrections of earlier ratings only, for questions the summary and counts over time, and never log
+lines. Texts from logs SHALL NOT be able to make
 Claude Code read files.
 
 #### Scenario: A file mentioned in a log

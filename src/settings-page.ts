@@ -9,6 +9,7 @@ import {
   type SecretName,
   secretNames,
 } from './config.ts';
+import { loadCertificates } from './certificates.ts';
 import { type Channel, channelsOf, deliver } from './delivery.ts';
 import { type Html, html } from './html.ts';
 import { fetchLogo, hasLogo, type LogoError, logoAddresses } from './logos.ts';
@@ -22,6 +23,7 @@ import {
   type SectionName,
   sectionNames,
   sentText,
+  shownMark,
   type Settings,
   templateOn,
   templateUse,
@@ -382,11 +384,40 @@ export function createSettingsPages(
     </div>`;
   }
 
+  /** The queries that send something at once, each with a box to tick. */
+  function urgentView(field: Field, text: string, problems: string[]): Html {
+    const chosen = text.split('\n').filter(Boolean);
+    const [label = '', hint = ''] = t.fields[field.path] ?? [];
+    const sending = config.queries.filter(({ count }) =>
+      count.some((one) => one.new === 'alert' || one.burst),
+    );
+    const others = chosen.filter((name) => !sending.some((query) => query.name === name));
+    return html`<fieldset class="grid gap-2 text-sm">
+      <legend class="mb-2 leading-none font-medium">${label}</legend>
+      <input type="hidden" name="${shownMark(field)}" value="true" />
+      ${others.map((name) => html`<input type="hidden" name="${field.path}" value="${name}" />`)}
+      ${sending.map(
+        ({ name, title }) =>
+          html`<label class="flex min-h-8 items-center gap-3"
+            ><input
+              type="checkbox"
+              name="${field.path}"
+              value="${name}"
+              class="size-4 shrink-0 accent-primary"
+              ${chosen.includes(name) && html` checked`}
+            /><span class="min-w-0 wrap-anywhere">${title ?? name}</span></label
+          >`,
+      )}
+      ${problems.map((one) => note(one, true))} ${note(sending.length > 0 ? hint : t.nothingUrgent)}
+    </fieldset>`;
+  }
+
   function fieldView(field: Field, refused: Refused | undefined): Html {
     const text = (refused?.form && sentText(field, refused.form)) ?? settings.text(field);
     const problems = problemsOf(field.path, refused);
     if (field.kind === 'services') return servicesView(field, text, problems);
     if (field.kind === 'templates') return templatesView(text, problems);
+    if (field.kind === 'queries') return urgentView(field, text, problems);
     const [label = field.path, hint] = t.fields[field.path] ?? [];
     if (field.kind === 'switch')
       return html`<label class="flex items-center justify-between gap-4 text-sm font-medium"
@@ -499,6 +530,37 @@ export function createSettingsPages(
     );
   }
 
+  /** What came out for each domain in the last check. */
+  function certificateList(): Html | false {
+    if (!config.certificates.enabled) return false;
+    const domains = Object.entries(loadCertificates(config.storage.directory));
+    const date = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', {
+      timeZone: config.schedule.timezone,
+      dateStyle: 'medium',
+    });
+    return ui.card(html`
+      ${ui.cardHeader(t.checked.title, domains.length === 0 ? t.checked.nothing : undefined)}
+      ${
+        domains.length > 0 &&
+        ui.cardContent(
+          html`<ul class="divide-y">
+            ${domains.map(
+              ([domain, { expires, failure }]) =>
+                html`<li class="grid gap-0.5 py-3 first:pt-0 last:pb-0">
+                  <span class="text-sm font-medium wrap-anywhere">${domain}</span>
+                  ${
+                    failure !== undefined
+                      ? note(texts[language].certificates.unreadable(failure))
+                      : expires !== undefined && note(t.checked.until(date.format(expires * 1_000)))
+                  }
+                </li>`,
+            )}
+          </ul>`,
+        )
+      }
+    `);
+  }
+
   /** Sends a test message with what is saved, once, because somebody is waiting for it. */
   async function test({ channel = '', secrets }: Group): Promise<Page> {
     const missing = secrets.filter((name) =>
@@ -578,7 +640,7 @@ export function createSettingsPages(
             ${elsewhere?.map((problem) => html`<p class="wrap-anywhere">${problem}</p>`)}`,
         )
       }
-      ${section === 'known' && knownList()}
+      ${section === 'known' && knownList()} ${section === 'certificates' && certificateList()}
       <form method="post" action="/settings/${section}" class="grid gap-4 sm:gap-6">
         ${hidden}
         ${
@@ -623,6 +685,8 @@ export function createSettingsPages(
         return t.entries(known.length);
       case 'services':
         return t.assigned(Object.keys(services).length);
+      case 'certificates':
+        return config.certificates.enabled ? t.on : t.off;
       case 'privacy':
         return typeof privacy.replace === 'string'
           ? t.options[privacy.replace]!

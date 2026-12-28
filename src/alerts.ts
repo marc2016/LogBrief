@@ -10,11 +10,12 @@ import {
   alertMessage,
   draftReport,
   type Notable,
+  noticeMessage,
   originsOf,
   type Report,
-  withBursts,
 } from './report.ts';
 import { messageOf, type RunOptions, send } from './run.ts';
+import { isBetween, lastRun, nextRun } from './schedule.ts';
 import { loadAlerts, saveAlerts, statePath } from './storage.ts';
 import { runQuery } from './summary.ts';
 
@@ -33,8 +34,11 @@ export interface AlertState {
   sent: Sent;
   /** The same for bursts. Missing in files from before there were any. */
   bursts?: Sent | undefined;
-  /** What was sent since the last daily run, for the web interface. */
-  alerts: (Notable & { time: number })[];
+  /**
+   * What was found since the last daily run, for the web interface. What is held was not sent
+   * because of the quiet hours.
+   */
+  alerts: (Notable & { time: number; held?: boolean | undefined })[];
 }
 
 export interface AlertCheck {
@@ -111,6 +115,23 @@ export async function checkAlerts(options: {
   return { report: alertMessage(config, draft), sent };
 }
 
+const hour = 3_600;
+
+const isQuiet = ({ watch: { quiet }, schedule }: Config, now: number): boolean =>
+  quiet.enabled && isBetween(now, quiet.from, quiet.to, schedule.timezone);
+
+/**
+ * Whether a daily report that comes soon after the quiet hours will tell what was held. It gets
+ * another hour, because it may have to be sent several times.
+ */
+function reportComes({ watch: { quiet }, schedule }: Config, now: number): boolean {
+  if (!quiet.enabled) return false;
+  const { time, timezone } = schedule;
+  const end = lastRun(now, quiet.to, timezone);
+  const run = nextRun(end - 1, time, timezone);
+  return run - end <= hour && now < run + hour;
+}
+
 /** Makes the check that is to be called regularly with the time in seconds. */
 export function createAlertWatch(
   options: Omit<RunOptions, 'now' | 'dryRun' | 'claudeCommand' | 'loki'> & {
@@ -134,18 +155,42 @@ export function createAlertWatch(
       ? await checkAlerts({ config, loki, now, state, sent: known.sent, log })
       : { report: undefined, sent: known.sent };
     const bursts = await checkBursts({ config, loki, now, sent: known.bursts ?? {}, log });
-    const report = withBursts(config, now, news.report, bursts.found);
-    if (report) {
+    const found = [...bursts.found, ...(news.report?.alerts ?? [])];
+    const { urgent } = config.watch.quiet;
+    const quiet = isQuiet(config, now);
+    const waits = (one: Notable) => quiet && !urgent.includes(one.query ?? '');
+
+    const ends = Object.values(state?.queries ?? {}).map(({ end }) => end);
+    const lastReport = Math.max(0, ...ends);
+    // A report does not have the new values of a query that failed in it.
+    const isTold = ({ time, held, within, query = '' }: AlertState['alerts'][number]) =>
+      time <= (held && within === undefined ? (state?.queries[query]?.end ?? 0) : lastReport);
+    const open = known.alerts.filter((one) => !isTold(one));
+    const release = !quiet && !reportComes(config, now);
+    const released = release ? open.filter(({ held }) => held) : [];
+
+    const toSend = [
+      ...released.map(({ time: _, held: __, ...one }): Notable => one),
+      ...found.filter((one) => !waits(one)),
+    ];
+    if (toSend.length > 0) {
+      const start = Math.min(
+        news.report?.window.start ?? now,
+        ...released.map(({ time }) => time),
+        ...toSend.map(({ within = 0 }) => now - within),
+      );
+      const report = noticeMessage(config, { start, end: now }, toSend, released.length > 0);
       await updateOwnAddress(config, now, log);
       report.origins = originsOf(report, originsSince(config, report.window.start));
       log(`New or many between the daily runs: ${report.alerts.length}`);
       // What nobody has been told yet is found again at the next check.
       if (!(await send(options, report))) return;
     }
-    const lastRun = Math.max(0, ...Object.values(state?.queries ?? {}).map(({ end }) => end));
+    const held = found.filter(waits).length;
+    if (held > 0) log(`Kept for after the quiet hours: ${held}`);
     const alerts = [
-      ...known.alerts.filter(({ time }) => time > lastRun),
-      ...(report?.alerts ?? []).map((one) => ({ ...one, time: now })),
+      ...open.map((one) => (release ? { ...one, held: undefined } : one)),
+      ...found.map((one) => ({ ...one, time: now, held: waits(one) || undefined })),
     ];
     known = { version: 1, sent: news.sent, bursts: bursts.sent, alerts };
     try {

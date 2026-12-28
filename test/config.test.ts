@@ -370,12 +370,19 @@ test('networks and group names', () => {
 
 test('watching needs a heartbeat and enough time', () => {
   const heartbeat = minimal.replace('queries:', `  heartbeat: '{job="app"}'\nqueries:`);
+  const quiet = {
+    enabled: true,
+    from: '22:00',
+    to: '07:00',
+    urgent: ['forwards', 'firewall-access', 'ips-inside'],
+  };
   assert.deepEqual(parseConfig(`${heartbeat}watch: { silence: 1h }`).watch, {
     every: 300,
     alerts: true,
     silence: 3_600,
+    quiet,
   });
-  assert.deepEqual(parseConfig(minimal).watch, { every: 300, alerts: true });
+  assert.deepEqual(parseConfig(minimal).watch, { every: 300, alerts: true, quiet });
   assert.match(
     problems(() => parseConfig(`${minimal}watch: { silence: 1h }`))[0]!,
     /^watch\.silence \(line \d+\): needs source\.heartbeat/,
