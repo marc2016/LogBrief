@@ -84,9 +84,9 @@ function pushover(context: TestContext, ...statuses: number[]) {
 }
 const withPushover = { ...none, pushover: { token: 'app-token', user: 'user-key' } };
 
-test('Pushover gets title, text and priority', async (context) => {
+test('Pushover gets the whole report if wanted', async (context) => {
   const sent = pushover(context);
-  assert.deepEqual(await deliver(report, { pushover: {} }, withPushover, []), [
+  assert.deepEqual(await deliver(report, { pushover: { full: true } }, withPushover, []), [
     { channel: 'pushover' },
   ]);
   assert.deepEqual(sent, [
@@ -102,16 +102,94 @@ test('Pushover gets title, text and priority', async (context) => {
     },
   ]);
   const long = { ...report, status: 'ok' as const, problems: Array(100).fill('ä'.repeat(50)) };
-  await deliver(long, { pushover: {} }, withPushover, []);
+  await deliver(long, { pushover: { full: true } }, withPushover, []);
   const { message, priority } = sent[1]!.body;
   assert.equal(priority, 0);
   assert.ok((message as string).length <= 1_024 && (message as string).length > 900);
   assert.match(message as string, /gekürzt/);
 });
 
+test('Pushover gets only numbers and a link, nothing from the logs or Claude', async (context) => {
+  const sent = pushover(context);
+  const one = { title: 'Freigabe', fields: [['Quelle', '203.0.113.7']], count: 3, isNew: true };
+  const secret = {
+    ...report,
+    headline: 'Zugriff von 203.0.113.7',
+    alerts: [one, one, { ...one, within: 600 }] as Report['alerts'],
+    gotThrough: [one] as Report['gotThrough'],
+    certificates: [{ domains: ['laptop-anna.example.org'], expires: report.created }],
+    problems: ['connect ECONNREFUSED 192.168.1.10:3100'],
+    rating: {
+      status: 'attention' as const,
+      headline: 'Zugriff von 203.0.113.7',
+      summary: 'laptop-anna und 203.0.113.7',
+      findings: [
+        { severity: 'warning' as const, title: '203.0.113.7', detail: 'laptop-anna', action: '' },
+      ],
+    },
+  };
+  const short = { pushover: { full: false, link: 'https://logbrief.example.org' } };
+  const last = async (one: Report, config: Parameters<typeof deliver>[1] = short) => {
+    await deliver(one, config, withPushover, []);
+    const { token, user, ...body } = sent.at(-1)!.body;
+    return body;
+  };
+  assert.deepEqual(await last(secret), {
+    title: '🟡 LogBrief: Bitte ansehen',
+    message: [
+      'Etwas häuft sich',
+      '2 neue Dinge sind aufgetaucht',
+      'Von einer Angreiferliste durchgekommen: 1',
+      'Zertifikate zum Ansehen: 1',
+      'Punkte zum Ansehen: 1',
+      'Probleme bei diesem Lauf: 1',
+      '',
+    ].join('\n'),
+    priority: 1,
+    url: 'https://logbrief.example.org/reports/2026-07-01_0700',
+    url_title: 'In LogBrief öffnen',
+  });
+
+  const rating = { ...secret.rating, status: 'ok' as const, findings: [] };
+  const quiet = { ...report, status: 'ok' as const, headline: secret.headline, rating };
+  assert.deepEqual(await last(quiet, { pushover: { full: false } }), {
+    title: '🟢 LogBrief: Alles in Ordnung',
+    message: 'Nichts zu tun.\n',
+    priority: 0,
+  });
+  const vague = await last({ ...quiet, status: 'critical' });
+  assert.equal(vague.title, '🔴 LogBrief: Jetzt handeln');
+  assert.equal(vague.message, 'Die Einzelheiten stehen in der Web-Oberfläche.\n');
+
+  // The headline of a weekly report names queries, and that of Claude may name anything.
+  const section = { name: 'a', title: 'laptop-anna', window: report.window, total: 1, known: 0 };
+  const week = { perDay: 9, trend: 'more' as const, days: [] };
+  const weekly = { ...quiet, kind: 'week' as const, sections: [{ ...section, counts: [], week }] };
+  const { message, url } = await last(weekly);
+  assert.equal(message, 'Abfragen mit steigenden Zahlen: 1\n');
+  assert.equal(url, 'https://logbrief.example.org/reports/2026-07-01_0700_week');
+  assert.equal(
+    (await last({ ...weekly, sections: [] })).message,
+    'Nichts ist deutlich mehr geworden\n',
+  );
+
+  // Messages between the reports have no page of their own, and no reason of an error.
+  const headline = 'Die Logs konnten nicht gelesen werden';
+  const outage = { ...report, kind: 'logs' as const, headline, note: 'ECONNREFUSED 192.168.1.10' };
+  const { message: told, url: start } = await last(outage);
+  assert.deepEqual([told, start], [`${headline}\n`, 'https://logbrief.example.org/']);
+  const failed = { ...report, status: 'failed' as const, headline, problems: secret.problems };
+  assert.equal((await last(failed)).message, `${headline}\n`);
+  const { certificates } = secret;
+  assert.equal(
+    (await last({ ...failed, certificates })).message,
+    `${headline}\nZertifikate zum Ansehen: 1\n`,
+  );
+});
+
 test('Pushover is asked again after a fault, but not after a refusal', async (context) => {
   const sent = pushover(context, 500, 200, 400);
-  const send = () => deliver(report, { pushover: {} }, withPushover, [1, 1]);
+  const send = () => deliver(report, { pushover: { full: true } }, withPushover, [1, 1]);
   assert.deepEqual(await send(), [{ channel: 'pushover' }]);
   assert.equal(sent.length, 2);
   const [refused] = await send();

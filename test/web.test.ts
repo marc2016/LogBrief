@@ -158,14 +158,28 @@ test('what is new and what to do is shown', async (context) => {
     reports: [
       report({
         status: 'attention',
-        alerts: [{ title: 'Freigabe', fields: [['Port', '22']], count: 1, isNew: true }],
+        alerts: [
+          {
+            title: 'Freigabe',
+            fields: [['Port', '22']],
+            count: 1,
+            isNew: true,
+            steps: { guide: 'ipfire-forward', target: `Port ${evil}` },
+          },
+        ],
         problems: ['Etwas fehlt'],
         rating: {
           status: 'attention',
           headline: 'x',
           summary: 'x',
           findings: [
-            { severity: 'warning', title: 'SSH offen', detail: 'd', action: 'Prüfe Port 22' },
+            {
+              severity: 'warning',
+              title: 'SSH offen',
+              detail: 'd',
+              action: 'Prüfe Port 22',
+              steps: 'ipfire-ips',
+            },
           ],
         },
       }),
@@ -178,8 +192,11 @@ test('what is new and what to do is shown', async (context) => {
     'SSH offen',
     'Prüfe Port 22',
     'Etwas fehlt',
+    'suche die Regel zu Port &lt;script&gt;',
+    'Protokolldateien → IPS-Protokolldateien und suche die Meldung.',
   ])
     assert.ok(body.includes(text), text);
+  assert.ok(!body.includes(evil));
 });
 
 test('older reports can be looked up, other files cannot', async (context) => {
@@ -781,4 +798,54 @@ test('only with a password, reports and logs offer to mark values as known', asy
   for (const path of ['/', '/logs']) assert.doesNotMatch((await without(path)).body, /\/known/);
   assert.equal((await without('/known?query=blocked&match.src=x')).status, 404);
   assert.equal((await without('/known', { method: 'POST' })).status, 405);
+});
+
+test('a wrong rating can be marked, changed and removed, with a password only', async (context) => {
+  const findings = [
+    { severity: 'warning' as const, title: `Scan ${evil}`, detail: 'd', action: 'a' },
+  ];
+  const rating = { status: 'attention' as const, headline: 'Viele Scans', summary: 's', findings };
+  const reports = [report({ rating })];
+  const headers = { authorization: `Basic ${Buffer.from(':secret').toString('base64')}` };
+  const get = await open(context, { password: 'secret', reports });
+  const see = async (path: string) => (await get(path, { headers })).body;
+  const path = '/reports/2026-01-02_0700';
+  assert.equal((await see(path)).match(/href="\/correct\?/g)?.length, 2);
+  assert.match(await see('/reports'), /0 von 1/);
+
+  const form = await see('/correct?report=2026-01-02_0700&part=0');
+  assert.ok(form.includes('Scan &lt;script&gt;'));
+  assert.doesNotMatch(form, /value="remove"/);
+  const token = /name="token" value="([^"]+)"/.exec(form)![1]!;
+  const post = (more: Record<string, string>) =>
+    get('/correct', {
+      method: 'POST',
+      headers,
+      redirect: 'manual',
+      body: new URLSearchParams({ token, report: '2026-01-02_0700', part: '0', ...more }),
+    });
+
+  assert.equal((await post({ verdict: 'strict', token: 'x' })).status, 403);
+  const missing = await post({ note: 'Mein NAS', verdict: 'nope' });
+  assert.equal(missing.status, 422);
+  assert.match(missing.body, /Wähle aus, was nicht stimmt\.[^]*value="Mein NAS"/);
+  assert.equal((await post({ part: '7', verdict: 'strict' })).status, 422);
+  assert.match(await see('/reports'), /0 von 1/);
+
+  const saved = await post({ verdict: 'strict', note: `Mein NAS ${evil}` });
+  assert.deepEqual([saved.status, saved.headers.get('location')], [303, `${path}#finding-0`]);
+  await post({ verdict: 'wrong', note: 'Mein NAS' });
+  assert.match(await see(path), /inhaltlich falsch[^]*Mein NAS[^]*Ändern/);
+  const list = await see('/corrections');
+  assert.match(list, /1 von 1[^]*100 %[^]*1× inhaltlich falsch/);
+  assert.ok(!list.includes(evil));
+
+  await post({ action: 'remove' });
+  assert.match(await see('/corrections'), /0 von 1[^]*noch nichts markiert/);
+
+  const without = await open(context, { reports });
+  assert.doesNotMatch((await without(path)).body, /\/correct\?/);
+  assert.equal((await without('/correct?report=2026-01-02_0700&part=0')).status, 404);
+  assert.equal((await without('/correct', { method: 'POST' })).status, 405);
+  assert.equal((await get('/corrections')).status, 401);
 });

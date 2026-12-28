@@ -1,0 +1,4 @@
+- [x] 1.1 Read certificates and decide when to warn, with tests
+- [x] 1.2 Settings in the file and in the web interface, with the list of what was checked
+- [x] 2.1 Warnings in reports and messages, status and headline
+- [x] 2.2 README and example configuration

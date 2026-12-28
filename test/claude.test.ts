@@ -114,3 +114,14 @@ test('private values do not reach Claude and are put back', async () => {
   assert.ok(!claude.calls()[0]!.input.includes('Summer2026'));
   assert.equal(rating.summary, 'Summer2026! von 203.0.113.9');
 });
+
+test('instructions for a finding are taken only if Claude chose some', async () => {
+  const finding = { severity: 'info', title: 'a', detail: '', action: '' };
+  const findings = [{ ...finding, steps: 'ipfire-ips' }, { ...finding, steps: 'none' }, finding];
+  const claude = fakeClaude(answered({ ...fine, findings }));
+  const rating = await rate({}, { config, secret, privacy: privacy(), command: claude.command });
+  assert.deepEqual(
+    rating.findings.map(({ steps }) => steps),
+    ['ipfire-ips', undefined, undefined],
+  );
+});

@@ -1,11 +1,13 @@
 // Puts the report together. What is new and what failed is decided here and comes first;
 // Claude's rating cannot remove it or make it look harmless.
+import type { CertificateWarning } from './certificates.ts';
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
 import { type Config, fieldName, type Query, queryFields } from './config.ts';
 import { connectionsOf } from './connections.ts';
 import { type FindOrigin, fullOriginText, type Origin, originText } from './origins.ts';
 import { PrivateValue } from './privacy.ts';
+import { type Guide, type Steps, stepTexts, targetOf } from './steps.ts';
 import type { Timeline, Window } from './summary.ts';
 import { type Language, type Status, texts } from './texts.ts';
 
@@ -55,6 +57,8 @@ export interface ReportSection {
   timeline?: Timeline | undefined;
   /** In a weekly report only the values that rose. */
   counts: ReportCount[];
+  /** The instructions that fit what stands out in it. */
+  steps?: Guide | undefined;
   /** Only in weekly reports: the days of both weeks, the oldest first. */
   week?: (Development & { days: Day[] }) | undefined;
 }
@@ -65,6 +69,8 @@ export interface Notable extends ReportEntry {
   query?: string | undefined;
   /** Set if it is not new, but came this often within so many seconds. */
   within?: number | undefined;
+  /** What to do about it. Only for what is new. */
+  steps?: Steps | undefined;
 }
 
 /** Since when logs are missing, in seconds since 1970. */
@@ -91,6 +97,8 @@ export interface Report {
   baseline: Notable[];
   /** What reached a service from an address on the blocklist. Missing in older reports. */
   gotThrough?: Notable[] | undefined;
+  /** Certificates that expire soon or could not be read. Missing in older reports. */
+  certificates?: CertificateWarning[] | undefined;
   problems: string[];
   rating?: Rating | undefined;
   sections: ReportSection[];
@@ -113,6 +121,13 @@ export const fieldsOf = (config: Config, query: Query, by: string[], values: str
   by.flatMap((field, f): [string, string][] =>
     values[f] ? [[fieldName(config, query, field), values[f]]] : [],
   );
+
+/** What to do about these values, if the query has instructions. */
+export const stepsOf = (query: Query, by: string[], values: string[]): Steps | undefined =>
+  query.steps && {
+    guide: query.steps,
+    target: targetOf(Object.fromEntries(by.map((field, f) => [field, values[f] ?? '']))),
+  };
 
 /** Everything but the rating. */
 export function draftReport(
@@ -158,7 +173,14 @@ export function draftReport(
       }));
       if (settings.new === 'alert') {
         const notable = entries.map((entry) => ({ title, query: query.name, ...entry }));
-        draft.alerts.push(...notable.filter((entry) => entry.isNew));
+        draft.alerts.push(
+          ...notable.flatMap((entry, e) => {
+            if (!entry.isNew) return [];
+            const { values } = count.entries[e]!;
+            const steps = stepsOf(query, count.by, values);
+            return [{ ...entry, ...(steps && { steps }) }];
+          }),
+        );
         if (count.first) draft.baseline.push(...notable);
       }
       if (count === access) {
@@ -188,6 +210,7 @@ export function draftReport(
       known: result.known,
       timeline: result.timeline,
       counts,
+      ...(query.steps && { steps: query.steps }),
     });
   }
   return draft;
@@ -299,8 +322,9 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
     return {
       weekly: true,
       problems: draft.problems,
-      queries: draft.sections.map(({ title, week, counts }) => ({
+      queries: draft.sections.map(({ title, week, counts, steps }) => ({
         title,
+        ...(steps && { steps }),
         ...(week && development(week)),
         lines_per_day: week?.days.map(({ count }) => count ?? null),
         rising_values: counts.map((count) => ({
@@ -312,13 +336,18 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
     };
   return {
     period_hours: Math.round((draft.window.end - draft.window.start) / 360) / 10,
-    alerts: draft.alerts.slice(0, 50).map((one) => ({ what: one.title, ...entry(one) })),
+    alerts: draft.alerts.slice(0, 50).map((one) => ({
+      what: one.title,
+      ...entry(one),
+      ...(one.within !== undefined && { within_minutes: one.within / 60 }),
+    })),
     reached_from_blocklist: (draft.gotThrough ?? [])
       .slice(0, 50)
       .map((one) => ({ query: one.title, ...entry(one) })),
     problems: draft.problems,
     queries: draft.sections.map((section) => ({
       title: section.title,
+      ...(section.steps && { steps: section.steps }),
       total_lines: section.total,
       previous_total: section.previousTotal ?? null,
       known_lines_left_out: section.known,
@@ -335,14 +364,61 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
 const order: Status[] = ['ok', 'unrated', 'attention', 'critical', 'failed'];
 const worse = (a: Status, b: Status) => (order.indexOf(a) >= order.indexOf(b) ? a : b);
 
-/** Names what rises in a weekly report. */
-function weekHeadline({ sections, language }: Draft): string {
-  const rising = sections.filter(
+/** What rises in a weekly report. */
+export const risingOf = ({ sections }: Pick<Draft, 'sections'>): ReportSection[] =>
+  sections.filter(
     ({ week, counts }) =>
       week?.trend === 'more' || week?.steady === 'up' || counts.some((one) => one.different > 0),
   );
-  const t = texts[language].week;
+
+/** Names what rises in a weekly report. */
+function weekHeadline(draft: Draft): string {
+  const rising = risingOf(draft);
+  const t = texts[draft.language].week;
   return rising.length > 0 ? t.rising(rising.map(({ title }) => title)) : t.noTrends;
+}
+
+/** Keeps only instructions that belong to a query of the report, and each of them once. */
+function withFittingSteps(rating: Rating, { alerts, sections }: Draft): Rating {
+  const shown = new Set(alerts.map(({ steps }) => steps?.guide));
+  const findings = rating.findings.map(({ steps, ...finding }) => {
+    if (!steps || shown.has(steps) || !sections.some((one) => one.steps === steps)) return finding;
+    shown.add(steps);
+    return { ...finding, steps };
+  });
+  return { ...rating, findings };
+}
+
+function alertHeadline({ alerts, language }: Draft): string {
+  const bursts = alerts.filter(({ within }) => within !== undefined).length;
+  const t = texts[language];
+  return bursts > 0 ? t.burstHeadline(bursts) : t.newHeadline(alerts.length);
+}
+
+function certificateHeadline(warnings: CertificateWarning[], { language, created }: Draft): string {
+  const t = texts[language].certificates;
+  const expiring = warnings.flatMap(({ expires }) => expires ?? []);
+  if (expiring.length === 0) return t.unreadableHeadline;
+  return expiring.some((time) => time <= created)
+    ? t.expiredHeadline
+    : t.expiringHeadline(expiring.length);
+}
+
+const shownDomains = 5;
+
+/** A warning in words, such as: cloud.example.org: expires on 09/01, in 12 days. */
+export function certificateText(
+  { domains, expires, failure = '' }: CertificateWarning,
+  report: Pick<Report, 'language' | 'timezone' | 'created'>,
+): string {
+  const t = texts[report.language];
+  const { date, number } = formatters(report);
+  const names = domains.slice(0, shownDomains).join(', ');
+  const rest = domains.length - shownDomains;
+  const who = rest > 0 ? `${names} ${t.more(number(rest))}` : names;
+  if (expires === undefined) return `${who}: ${t.certificates.unreadable(failure)}`;
+  const left = Math.floor((expires - report.created) / 86_400);
+  return `${who}: ${expires <= report.created ? t.certificates.expired(date(expires)) : t.certificates.expires(date(expires), left)}`;
 }
 
 /** Adds the rating, or the reason why there is none. */
@@ -357,14 +433,18 @@ export function finishReport(
     report.problems = [...draft.problems, t.claudeFailed(rating.failed)];
     report.headline = t.unratedHeadline;
   } else if (rating) {
-    report.rating = rating;
+    report.rating = withFittingSteps(rating, draft);
     report.status = rating.status;
     report.headline = rating.headline;
   }
+  const calm = !rating || 'failed' in rating || rating.status === 'ok';
+  if (report.certificates?.length) {
+    report.status = worse(report.status, 'attention');
+    if (calm) report.headline = certificateHeadline(report.certificates, draft);
+  }
   if (report.alerts.length > 0) {
     report.status = worse(report.status, 'attention');
-    if (!rating || 'failed' in rating || rating.status === 'ok')
-      report.headline = t.newHeadline(report.alerts.length);
+    if (calm) report.headline = alertHeadline(report);
   }
   if (report.problems.length > 0) report.status = worse(report.status, 'attention');
   return report;
@@ -456,24 +536,22 @@ export function alertMessage(config: Config, draft: Draft): Report {
   return report;
 }
 
-/** Puts what happened many times on top of the message about new values, or makes one of it. */
-export function withBursts(
+/**
+ * The message about new values and what happened many times, with the latter on top.
+ * @param held whether some of it waited for the end of the quiet hours
+ */
+export function noticeMessage(
   config: Config,
-  created: number,
-  report: Report | undefined,
-  bursts: Notable[],
-): Report | undefined {
-  if (bursts.length === 0) return report;
-  const longest = Math.max(...bursts.map(({ within = 0 }) => within));
-  const window = { start: created - longest, end: created };
-  const base = report ?? alertMessage(config, draftReport(config, created, window, [], []));
-  return {
-    ...base,
-    window: { ...base.window, start: Math.min(base.window.start, window.start) },
-    status: worse(base.status, 'attention'),
-    headline: texts[base.language].burstHeadline(bursts.length),
-    alerts: [...bursts, ...base.alerts],
-  };
+  window: Window,
+  notables: readonly Notable[],
+  held: boolean,
+): Report {
+  const isBurst = ({ within }: Notable) => within !== undefined;
+  const alerts = [...notables.filter(isBurst), ...notables.filter((one) => !isBurst(one))];
+  const draft = { ...draftReport(config, window.end, window, [], []), alerts };
+  const report = alertMessage(config, draft);
+  const notes = [held && texts[draft.language].heldBack, report.note].filter(Boolean);
+  return { ...report, note: notes.join(' ') || undefined };
 }
 
 /** What a list of notable things is about, for its heading. */
@@ -573,6 +651,13 @@ export function renderText(report: Report): string {
 
   const blocks: string[] = [...notable(t.isNew.toUpperCase(), '!', report.alerts), report.headline];
   if (report.note) blocks.push(report.note);
+  if (report.certificates?.length)
+    blocks.push(
+      [
+        `${t.certificates.title}:`,
+        ...report.certificates.map((one) => `- ${certificateText(one, report)}`),
+      ].join('\n'),
+    );
   if (report.problems.length > 0)
     blocks.push([`${t.problems}:`, ...report.problems.map((problem) => `- ${problem}`)].join('\n'));
   if (report.rating) {
@@ -589,6 +674,18 @@ export function renderText(report: Report): string {
     if (findings.length > 0) blocks.push([`${t.todo}:`, ...findings].join('\n'));
     else if (report.status === 'ok') blocks.push(t.nothingTodo);
   }
+  const instructions = (title: string, steps: readonly Steps[]) => {
+    const lines = stepTexts(report.language, steps).map((step, i) => `${i + 1}. ${step}`);
+    if (lines.length > 0) blocks.push([`${t.steps}, ${title}:`, ...lines].join('\n'));
+  };
+  const withSteps = report.alerts.flatMap(({ steps, title }) => (steps ? [{ steps, title }] : []));
+  for (const title of new Set(withSteps.map((one) => one.title)))
+    instructions(
+      title,
+      withSteps.filter((one) => one.title === title).map(({ steps }) => steps),
+    );
+  for (const { title, steps } of report.rating?.findings ?? [])
+    if (steps) instructions(title, [{ guide: steps }]);
   blocks.push(...notable(t.gotThrough, '-', report.gotThrough ?? []));
   blocks.push(...notable(t.firstRun, '-', report.baseline));
 

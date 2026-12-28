@@ -1,0 +1,4 @@
+- [x] 1.1 Quiet hours in the configuration and in the check between the reports, with tests
+- [x] 1.2 What waited in the daily report, or in a message after the quiet hours, with tests
+- [x] 1.3 The settings page, in German and English
+- [x] 1.4 README and example configuration

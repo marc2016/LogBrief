@@ -37,6 +37,7 @@ queries:
     # For the map of the web interface, if the lines are about connections: who (from) reached
     # which service (to), and whether that was reached, refused or blocked.
     # connections: { from: client, to: host, kind: reached }
+    # steps: ipfire-forward     # instructions for IPFire in the report, see the README
     # claude: false            # Claude does not get the numbers of this query
     count:
       - by: [component]
@@ -73,6 +74,14 @@ watch:
   # message comes, and another one when logs arrive again. Only useful if so much time without
   # a line is never normal. At least twice as long as every.
   # silence: 1h
+  # In these hours, in the time zone of the schedule, only what is urgent is sent at once: what
+  # queries with these names find, and that logs stopped arriving. The rest waits for the daily
+  # report, or comes as one message after these hours if the report is not due within an hour.
+  quiet:
+    enabled: true
+    from: '22:00'
+    to: '07:00'
+    urgent: [forwards, firewall-access, ips-inside]
 
 compare:
   # 0: new is what the last run did not have. With 7, something counts as new only if
@@ -117,6 +126,14 @@ own:
   detect: true
   # addresses: [2001:db8:1::/56] # further ones, such as your IPv6 network
 
+# Warns in the daily report before certificates of your web services expire. LogBrief finds the
+# services in the logs of the reverse proxy.
+certificates:
+  enabled: true
+  days: 14
+  # connect: 192.168.1.5     # the proxy, if your domains cannot be reached from the home network
+  # domains: [mail.example.org, '192.168.1.5:8006'] # further ones
+
 claude:
   model: sonnet
   language: de # de or en, for the whole report
@@ -126,7 +143,9 @@ claude:
 
 # Any number of ways, all optional. Without one, the reports are only in the web interface.
 delivery:
-  # pushover: {}             # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # pushover:                # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  #   link: http://192.168.1.10:8080 # where your phone finds the web interface
+  #   full: false            # true: the whole report, with addresses and names
   # ntfy:                    # NTFY_TOPIC and perhaps NTFY_TOKEN in .env
   #   server: https://ntfy.sh
   # email:                   # perhaps SMTP_USERNAME and SMTP_PASSWORD in .env
