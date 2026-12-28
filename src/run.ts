@@ -7,8 +7,9 @@ import { compare, emptyState, loadState, nextWindow, remember, saveState } from 
 import type { Config, Secrets } from './config.ts';
 import { correctionsForClaude } from './corrections.ts';
 import { type Delivered, deliver } from './delivery.ts';
+import { checkDevices, loadDevices, saveDevices } from './devices.ts';
 import { knownFilter } from './known.ts';
-import type { Loki, LokiSeries } from './loki.ts';
+import type { Loki, LokiLines, LokiSeries } from './loki.ts';
 import { type FindOrigin, updateOrigins } from './origins.ts';
 import { originsSince, updateOwnAddress } from './own.ts';
 import { createPrivacy } from './privacy.ts';
@@ -31,7 +32,7 @@ import { texts } from './texts.ts';
 export interface RunOptions {
   config: Config;
   secrets: Secrets;
-  loki: Loki & LokiSeries;
+  loki: Loki & LokiLines & LokiSeries;
   /** Seconds since 1970. */
   now: number;
   /** Only make the report: save nothing, send nothing. */
@@ -211,12 +212,27 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const findOrigin = await readyOrigins(options, start);
   const draft = draftReport(config, now, { start, end: now }, compared, failures, findOrigin);
   draft.problems.unshift(...problems);
+  const devices = await checkDevices({
+    config,
+    loki,
+    now,
+    results,
+    findOrigin,
+    state: loadDevices(config.storage.directory),
+    log,
+  });
+  draft.alerts.push(...devices.found);
+  draft.baseline.push(...devices.existing);
+  draft.problems.push(...devices.problems);
   // Unlike new values, the numbers above do not show them.
   const lastRun = Math.max(0, ...Object.values(state.queries).map(({ end }) => end));
   draft.alerts.unshift(...heldBursts(config.storage.directory, lastRun));
   draft.certificates = await checkCertificates(options, domainsIn(config, results));
   const done = await rateAndFinish(options, draft, findOrigin);
   // What nobody has been told yet must count as new again in the next run.
-  if (done.arrived) saveState(statePath(config.storage.directory), remember(state, results, days));
+  if (done.arrived) {
+    saveState(statePath(config.storage.directory), remember(state, results, days));
+    saveDevices(config.storage.directory, devices.state);
+  }
   return done;
 }

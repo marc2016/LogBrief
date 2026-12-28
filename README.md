@@ -263,6 +263,32 @@ says so.
 - Claude is told that a placeholder stands for a listed address, but not the address.
 - `blocklist.enabled: false` turns it off.
 
+### Conspicuous devices
+
+LogBrief can learn whom each of your devices talks to, and put into the daily report at the top:
+
+- a device that contacts a **country that is new for it**, and
+- a device that begins to call the same server **at a fixed interval**, as a camera that calls home
+  does, or malicious software.
+
+That needs outgoing connections in the logs. The example for [IPFire](examples/ipfire#outgoing-connections)
+has the query, but IPFire only logs them once you add a firewall rule for it. For other logs, say
+what the fields mean:
+
+```yaml
+queries:
+  - name: outgoing
+    # ...
+    outgoing: { device: src, server: dst, service: [proto, dpt] }
+```
+
+A device is learned for a week first. The fixed intervals it has by then are listed once as existing;
+many are harmless, since smart devices stay in touch with the servers of their maker. Computers and
+phones contact new countries all the time, so after three days with new ones, a device is left alone
+for up to a month. An interval is at least 20 calls over three hours; software that varies it on
+purpose is not found. The country is an estimate, and it needs `origin.enabled`. What was learned is
+in `/data/devices.json`.
+
 ### Your own address
 
 Devices at home that open a service by its public name turn up in the logs with the public address

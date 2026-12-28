@@ -80,6 +80,28 @@ queries:
       - by: [dst]
         new: ignore
 
+  # What own devices contact on the internet. IPFire logs that only with a firewall rule for it, see
+  # the README. The daily report then tells when a device contacts a country that is new for it, or
+  # the same server at a fixed interval.
+  - name: outgoing
+    title: Verbindungen ins Internet
+    logql: '{job="ipfire"} |= "FORWARDFW" |~ "IN=(green0|blue0|orange0) OUT=(red0|ppp0) " !~ "PROTO=UDP .*DPT=123 "'
+    parse:
+      regex:
+        - ' SRC=(?P<src>\S+)'
+        - ' DST=(?P<dst>\S+)'
+        - ' PROTO=(?P<proto>\S+)'
+        - ' DPT=(?P<dpt>\d+)'
+    outgoing: { device: src, server: dst, service: [proto, dpt] }
+    claude: false # whom devices talk to is nobody's business
+    count:
+      - by: [src]
+        title: Gerät
+        new: ignore
+      - by: [proto, dpt]
+        title: Dienst
+        new: ignore
+
   # Alerts of the intrusion prevention system (Firewall → Intrusion Prevention), which IPFire
   # sends since Core Update 198. The same line says whether it only detected or also dropped.
   - name: ips

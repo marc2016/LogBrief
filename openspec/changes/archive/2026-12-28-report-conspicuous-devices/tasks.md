@@ -1,0 +1,5 @@
+- [x] 1.1 `outgoing` on a query, with checks
+- [x] 1.2 Find new countries and fixed intervals, remember them, with tests
+- [x] 1.3 Show them in the daily report, in German and English, and keep additions from Claude
+- [x] 1.4 Query and README of the IPFire example
+- [x] 1.5 Try it with a real Loki

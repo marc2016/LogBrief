@@ -262,6 +262,7 @@ export const english: Readonly<Record<string, string>> = {
   Regel: 'Rule',
   Status: 'Status',
   Stufe: 'Level',
+  'Verbindungen ins Internet': 'Connections to the internet',
   'Verbindungen über Streams': 'Connections through streams',
   Von: 'From',
   'Von außen geblockt': 'Blocked from the outside',

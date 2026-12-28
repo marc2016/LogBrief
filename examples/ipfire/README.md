@@ -45,6 +45,28 @@ with step 4. By hand:
 The first report lists all openings that were used so far. From then on, every new one is at
 the top.
 
+## Outgoing connections
+
+LogBrief can report a device that contacts a country that is new for it, or the same server at a
+fixed interval. IPFire lets the home network out by default, but does not log it. To change that, add
+a rule under _Firewall → Firewall Rules_:
+
+1. Source: the standard network _GREEN_. Destination: the standard network _RED_. Protocol: all.
+2. Choose _ACCEPT_, and switch on _Log rule_.
+3. Put it **below all rules that block something**. The first rule that fits decides, so further up it
+   would let out what they block.
+4. Add the same rule for _BLUE_ and _ORANGE_ if you use them and they may reach the internet anyway,
+   then apply the changes.
+
+- That makes one line per new connection, easily tens of thousands a day, and Loki keeps them for
+  31 days. They show which servers every person at home contacts, so tell them. Claude does not get
+  them (`claude: false`).
+- What goes through the web proxy of IPFire comes from the firewall itself and is not among them,
+  and neither are DNS queries to the firewall.
+- IPFire logs at most ten lines a second for each rule. If more connections start, some are missing.
+- Time servers (NTP) are left out, because every device asks them at a fixed interval all over the
+  world.
+
 ## Good to know
 
 - **An opening shows only when somebody uses it.** LogBrief reads logs, not the rules of the

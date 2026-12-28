@@ -37,6 +37,8 @@ queries:
     # For the map of the web interface, if the lines are about connections: who (from) reached
     # which service (to), and whether that was reached, refused or blocked.
     # connections: { from: client, to: host, kind: reached }
+    # If the lines are outgoing connections of own devices, to find conspicuous ones.
+    # outgoing: { device: src, server: dst, service: [proto, dpt] }
     # steps: ipfire-forward     # instructions for IPFire in the report, see the README
     # claude: false            # Claude does not get the numbers of this query
     count:
