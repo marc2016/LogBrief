@@ -5,6 +5,7 @@ import { type Document, LineCounter, parseDocument } from 'yaml';
 import { z } from 'zod';
 import { examples } from './examples.ts';
 import { weekdays } from './schedule.ts';
+import { guides } from './steps.ts';
 
 export class ConfigError extends Error {
   readonly problems: string[];
@@ -122,6 +123,8 @@ const query = z.strictObject({
   // Whether Claude gets the numbers of this query.
   claude: z.boolean().default(true),
   connections: z.union([connections, z.literal(false)]).optional(),
+  // The instructions that the report shows with it, see src/steps.ts.
+  steps: z.enum(guides).optional(),
 });
 
 const matchValue = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1));

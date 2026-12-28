@@ -6,6 +6,7 @@ import { type Config, fieldName, type Query, queryFields } from './config.ts';
 import { connectionsOf } from './connections.ts';
 import { type FindOrigin, fullOriginText, type Origin, originText } from './origins.ts';
 import { PrivateValue } from './privacy.ts';
+import { type Guide, type Steps, stepTexts, targetOf } from './steps.ts';
 import type { Timeline, Window } from './summary.ts';
 import { type Language, type Status, texts } from './texts.ts';
 
@@ -55,6 +56,8 @@ export interface ReportSection {
   timeline?: Timeline | undefined;
   /** In a weekly report only the values that rose. */
   counts: ReportCount[];
+  /** The instructions that fit what stands out in it. */
+  steps?: Guide | undefined;
   /** Only in weekly reports: the days of both weeks, the oldest first. */
   week?: (Development & { days: Day[] }) | undefined;
 }
@@ -65,6 +68,8 @@ export interface Notable extends ReportEntry {
   query?: string | undefined;
   /** Set if it is not new, but came this often within so many seconds. */
   within?: number | undefined;
+  /** What to do about it. Only for what is new. */
+  steps?: Steps | undefined;
 }
 
 /** Since when logs are missing, in seconds since 1970. */
@@ -114,6 +119,13 @@ export const fieldsOf = (config: Config, query: Query, by: string[], values: str
     values[f] ? [[fieldName(config, query, field), values[f]]] : [],
   );
 
+/** What to do about these values, if the query has instructions. */
+export const stepsOf = (query: Query, by: string[], values: string[]): Steps | undefined =>
+  query.steps && {
+    guide: query.steps,
+    target: targetOf(Object.fromEntries(by.map((field, f) => [field, values[f] ?? '']))),
+  };
+
 /** Everything but the rating. */
 export function draftReport(
   config: Config,
@@ -158,7 +170,14 @@ export function draftReport(
       }));
       if (settings.new === 'alert') {
         const notable = entries.map((entry) => ({ title, query: query.name, ...entry }));
-        draft.alerts.push(...notable.filter((entry) => entry.isNew));
+        draft.alerts.push(
+          ...notable.flatMap((entry, e) => {
+            if (!entry.isNew) return [];
+            const { values } = count.entries[e]!;
+            const steps = stepsOf(query, count.by, values);
+            return [{ ...entry, ...(steps && { steps }) }];
+          }),
+        );
         if (count.first) draft.baseline.push(...notable);
       }
       if (count === access) {
@@ -188,6 +207,7 @@ export function draftReport(
       known: result.known,
       timeline: result.timeline,
       counts,
+      ...(query.steps && { steps: query.steps }),
     });
   }
   return draft;
@@ -299,8 +319,9 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
     return {
       weekly: true,
       problems: draft.problems,
-      queries: draft.sections.map(({ title, week, counts }) => ({
+      queries: draft.sections.map(({ title, week, counts, steps }) => ({
         title,
+        ...(steps && { steps }),
         ...(week && development(week)),
         lines_per_day: week?.days.map(({ count }) => count ?? null),
         rising_values: counts.map((count) => ({
@@ -319,6 +340,7 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
     problems: draft.problems,
     queries: draft.sections.map((section) => ({
       title: section.title,
+      ...(section.steps && { steps: section.steps }),
       total_lines: section.total,
       previous_total: section.previousTotal ?? null,
       known_lines_left_out: section.known,
@@ -345,6 +367,17 @@ function weekHeadline({ sections, language }: Draft): string {
   return rising.length > 0 ? t.rising(rising.map(({ title }) => title)) : t.noTrends;
 }
 
+/** Keeps only instructions that belong to a query of the report, and each of them once. */
+function withFittingSteps(rating: Rating, { alerts, sections }: Draft): Rating {
+  const shown = new Set(alerts.map(({ steps }) => steps?.guide));
+  const findings = rating.findings.map(({ steps, ...finding }) => {
+    if (!steps || shown.has(steps) || !sections.some((one) => one.steps === steps)) return finding;
+    shown.add(steps);
+    return { ...finding, steps };
+  });
+  return { ...rating, findings };
+}
+
 /** Adds the rating, or the reason why there is none. */
 export function finishReport(
   draft: Draft,
@@ -357,7 +390,7 @@ export function finishReport(
     report.problems = [...draft.problems, t.claudeFailed(rating.failed)];
     report.headline = t.unratedHeadline;
   } else if (rating) {
-    report.rating = rating;
+    report.rating = withFittingSteps(rating, draft);
     report.status = rating.status;
     report.headline = rating.headline;
   }
@@ -589,6 +622,18 @@ export function renderText(report: Report): string {
     if (findings.length > 0) blocks.push([`${t.todo}:`, ...findings].join('\n'));
     else if (report.status === 'ok') blocks.push(t.nothingTodo);
   }
+  const instructions = (title: string, steps: readonly Steps[]) => {
+    const lines = stepTexts(report.language, steps).map((step, i) => `${i + 1}. ${step}`);
+    if (lines.length > 0) blocks.push([`${t.steps}, ${title}:`, ...lines].join('\n'));
+  };
+  const withSteps = report.alerts.flatMap(({ steps, title }) => (steps ? [{ steps, title }] : []));
+  for (const title of new Set(withSteps.map((one) => one.title)))
+    instructions(
+      title,
+      withSteps.filter((one) => one.title === title).map(({ steps }) => steps),
+    );
+  for (const { title, steps } of report.rating?.findings ?? [])
+    if (steps) instructions(title, [{ guide: steps }]);
   blocks.push(...notable(t.gotThrough, '-', report.gotThrough ?? []));
   blocks.push(...notable(t.firstRun, '-', report.baseline));
 

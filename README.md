@@ -175,6 +175,21 @@ on is sent again after a day. `watch.alerts: false` turns that off as well.
 such as `NAME-1`. It then applies to fields of that name in all queries. The finished report has the
 values.
 
+`steps` on a query names instructions that the report shows for what stands out: where to look in the
+web interface of IPFire, and which rule to check or change. LogBrief changes nothing there itself.
+The IPFire example has them already. For what is new, they name the address and port; Claude can add
+them to a finding, but not change their text. The menus are called as in IPFire, in the language of
+the report.
+
+| `steps`                 | For queries about                         | Fields it can name           |
+| ----------------------- | ----------------------------------------- | ---------------------------- |
+| `ipfire-forward`        | Port forwardings                          | `dst`, `dpt`, `proto`        |
+| `ipfire-access`         | Access to the firewall itself             | `dpt`, `proto`               |
+| `ipfire-blocked-device` | Own devices that were blocked             | `src`, `dst`, `dpt`, `proto` |
+| `ipfire-ips`            | Alerts of the intrusion prevention system | `signature`                  |
+| `ipfire-ips-device`     | Such alerts about own devices             | `src`, `signature`           |
+| `ipfire-device`         | Devices that got an address               | `device`, `ip`, `mac`        |
+
 Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both
 can also be set in the web interface.
 

@@ -37,6 +37,7 @@ queries:
     # For the map of the web interface, if the lines are about connections: who (from) reached
     # which service (to), and whether that was reached, refused or blocked.
     # connections: { from: client, to: host, kind: reached }
+    # steps: ipfire-forward     # instructions for IPFire in the report, see the README
     # claude: false            # Claude does not get the numbers of this query
     count:
       - by: [component]

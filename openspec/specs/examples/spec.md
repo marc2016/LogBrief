@@ -149,3 +149,13 @@ the firewall and its hardware address was not seen within a year.
 
 - **WHEN** the name of a device contains text that looks like another DHCP message
 - **THEN** the real address, hardware address and network are reported
+
+### Requirement: Instructions in the IPFire example
+
+The IPFire example SHALL have instructions for forwardings, access to the firewall, blocked own
+devices, alerts of the intrusion prevention system and new devices.
+
+#### Scenario: Somebody uses the template
+
+- **WHEN** the queries for IPFire are used without a change
+- **THEN** their instructions are in the reports without any setting
