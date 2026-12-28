@@ -66,6 +66,7 @@ const en = {
   backHeadline: 'Logs arrive again',
   back: (time: string) => `They had been missing since about ${time}.`,
   ownAddress: 'own address',
+  heldBack: 'Some of this was found during the quiet hours.',
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
   week: {
@@ -260,6 +261,7 @@ const en = {
     adoptNote:
       'These still come from .env. After taking them over, LogBrief no longer needs them there:',
     adoptButton: 'Take over',
+    nothingUrgent: 'No query sends anything at once yet.',
     allHere: 'No credentials come from .env any more.',
     note:
       'The port, the data directory and delivery to files stay in config.yaml. Without HTTPS, what ' +
@@ -331,6 +333,16 @@ const en = {
       'watch.silence': [
         'Message if no logs arrive for',
         'Such as 1h, at least twice the interval above. Needs the heartbeat under Loki. Empty: no message',
+      ],
+      'watch.quiet.enabled': ['Quiet hours: only send what is urgent at once'],
+      'watch.quiet.from': ['Quiet from'],
+      'watch.quiet.to': [
+        'Quiet until',
+        'Everything else waits until then, usually for the daily report',
+      ],
+      'watch.quiet.urgent': [
+        'Urgent, so also sent in the quiet hours',
+        'If logs stop arriving at all, the message always comes at once.',
       ],
       known: ['Known devices', 'As under known in config.yaml'],
       services: [
@@ -459,6 +471,7 @@ const de: Texts = {
   backHeadline: 'Es kommen wieder Logs an',
   back: (time) => `Sie haben seit etwa ${time} gefehlt.`,
   ownAddress: 'eigene Adresse',
+  heldBack: 'Einiges davon stammt aus den Ruhezeiten.',
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
   week: {
@@ -657,6 +670,7 @@ const de: Texts = {
     adoptNote:
       'Diese kommen noch aus der .env. Nach dem Übernehmen braucht LogBrief sie dort nicht mehr:',
     adoptButton: 'Übernehmen',
+    nothingUrgent: 'Noch meldet keine Abfrage etwas sofort.',
     allHere: 'Aus der .env kommen keine Zugangsdaten mehr.',
     note:
       'Port, Datenverzeichnis und Ablage als Datei bleiben in der config.yaml. Ohne HTTPS gehen ' +
@@ -724,6 +738,13 @@ const de: Texts = {
       'watch.silence': [
         'Melden, wenn keine Logs kommen seit',
         'Zum Beispiel 1h, mindestens doppelt so lang wie der Abstand oben. Braucht das Lebenszeichen unter Loki. Leer: keine Meldung',
+      ],
+      'watch.quiet.enabled': ['Ruhezeiten: nur Dringendes sofort melden'],
+      'watch.quiet.from': ['Ruhe von'],
+      'watch.quiet.to': ['Ruhe bis', 'Alles andere wartet so lange, meist auf den Tagesbericht'],
+      'watch.quiet.urgent': [
+        'Dringend, also auch in den Ruhezeiten',
+        'Bleiben die Logs ganz aus, kommt die Meldung immer sofort.',
       ],
       known: ['Bekannte Geräte', 'Wie unter known in der config.yaml'],
       services: [

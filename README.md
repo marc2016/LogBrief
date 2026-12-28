@@ -148,7 +148,7 @@ report at once.
 | `queries`     | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count       |
 | `field_names` | What the fields are called in the report                                              |
 | `schedule`    | Time, period and time zone, and the day of the weekly report (`weekly`)               |
-| `watch`       | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)         |
+| `watch`       | Checks during the day: how often, `alerts`, missing logs (`silence`), `quiet` hours   |
 | `compare`     | For how many days something counts as seen                                            |
 | `known`       | Devices and addresses that are not reported                                           |
 | `services`    | The service behind a domain, where it is not recognised                               |
@@ -170,6 +170,13 @@ the numbers, not by Claude.
 `burst: { lines: 10, within: 10m }` on a count sends a message as soon as so many lines with the
 same values, such as the same address, come within that time. It needs no earlier report. What goes
 on is sent again after a day. `watch.alerts: false` turns that off as well.
+
+`watch.quiet` keeps the night quiet. From 22:00 to 07:00, in the time zone of `schedule`, only what
+the queries named under `urgent` find is sent at once. By default these are the ones of IPFire for
+new openings to the outside and for your own devices that behave like infected ones. Everything
+else is in the daily report. If that does not come within an hour after the quiet hours, one
+message has it instead. When logs stop arriving, the message always comes at once, because LogBrief
+would then not notice anything urgent either. `enabled: false` turns the quiet hours off.
 
 `private: [user]` on a query keeps the values of these fields from Claude, which gets placeholders
 such as `NAME-1`. It then applies to fields of that name in all queries. The finished report has the

@@ -312,7 +312,11 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
     };
   return {
     period_hours: Math.round((draft.window.end - draft.window.start) / 360) / 10,
-    alerts: draft.alerts.slice(0, 50).map((one) => ({ what: one.title, ...entry(one) })),
+    alerts: draft.alerts.slice(0, 50).map((one) => ({
+      what: one.title,
+      ...entry(one),
+      ...(one.within !== undefined && { within_minutes: one.within / 60 }),
+    })),
     reached_from_blocklist: (draft.gotThrough ?? [])
       .slice(0, 50)
       .map((one) => ({ query: one.title, ...entry(one) })),
@@ -345,6 +349,12 @@ function weekHeadline({ sections, language }: Draft): string {
   return rising.length > 0 ? t.rising(rising.map(({ title }) => title)) : t.noTrends;
 }
 
+function alertHeadline({ alerts, language }: Draft): string {
+  const bursts = alerts.filter(({ within }) => within !== undefined).length;
+  const t = texts[language];
+  return bursts > 0 ? t.burstHeadline(bursts) : t.newHeadline(alerts.length);
+}
+
 /** Adds the rating, or the reason why there is none. */
 export function finishReport(
   draft: Draft,
@@ -364,7 +374,7 @@ export function finishReport(
   if (report.alerts.length > 0) {
     report.status = worse(report.status, 'attention');
     if (!rating || 'failed' in rating || rating.status === 'ok')
-      report.headline = t.newHeadline(report.alerts.length);
+      report.headline = alertHeadline(report);
   }
   if (report.problems.length > 0) report.status = worse(report.status, 'attention');
   return report;
@@ -456,24 +466,22 @@ export function alertMessage(config: Config, draft: Draft): Report {
   return report;
 }
 
-/** Puts what happened many times on top of the message about new values, or makes one of it. */
-export function withBursts(
+/**
+ * The message about new values and what happened many times, with the latter on top.
+ * @param held whether some of it waited for the end of the quiet hours
+ */
+export function noticeMessage(
   config: Config,
-  created: number,
-  report: Report | undefined,
-  bursts: Notable[],
-): Report | undefined {
-  if (bursts.length === 0) return report;
-  const longest = Math.max(...bursts.map(({ within = 0 }) => within));
-  const window = { start: created - longest, end: created };
-  const base = report ?? alertMessage(config, draftReport(config, created, window, [], []));
-  return {
-    ...base,
-    window: { ...base.window, start: Math.min(base.window.start, window.start) },
-    status: worse(base.status, 'attention'),
-    headline: texts[base.language].burstHeadline(bursts.length),
-    alerts: [...bursts, ...base.alerts],
-  };
+  window: Window,
+  notables: readonly Notable[],
+  held: boolean,
+): Report {
+  const isBurst = ({ within }: Notable) => within !== undefined;
+  const alerts = [...notables.filter(isBurst), ...notables.filter((one) => !isBurst(one))];
+  const draft = { ...draftReport(config, window.end, window, [], []), alerts };
+  const report = alertMessage(config, draft);
+  const notes = [held && texts[draft.language].heldBack, report.note].filter(Boolean);
+  return { ...report, note: notes.join(' ') || undefined };
 }
 
 /** What a list of notable things is about, for its heading. */

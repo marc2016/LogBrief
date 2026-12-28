@@ -15,7 +15,7 @@ import { renderText, reportTitle } from './report.ts';
 import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
 import { idle, isAlive, Runs, serve } from './serve.ts';
 import { Settings } from './settings.ts';
-import { unknownTemplates } from './templates.ts';
+import { unknownNames } from './templates.ts';
 import { createLogWatch } from './watch.ts';
 import { createHandler, startWeb } from './web.ts';
 import { runWeek } from './week.ts';
@@ -183,8 +183,8 @@ async function main(): Promise<number> {
   if (settings.problems.length > 0 && !canWait) throw new ConfigError([...settings.problems]);
   const { changed } = settings;
   const origin = changed.length > 0 && `Set in the web interface: ${changed.join(', ')}`;
-  const strange = unknownTemplates(settings.config);
-  const unknown = strange.length > 0 && `No such template: ${strange.join(', ')}`;
+  const strange = unknownNames(settings.config);
+  const unknown = strange.length > 0 && `No such query or template: ${strange.join(', ')}`;
   if (command === 'check') {
     const { config } = settings;
     console.log(

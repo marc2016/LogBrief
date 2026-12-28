@@ -73,6 +73,14 @@ watch:
   # message comes, and another one when logs arrive again. Only useful if so much time without
   # a line is never normal. At least twice as long as every.
   # silence: 1h
+  # In these hours, in the time zone of the schedule, only what is urgent is sent at once: what
+  # queries with these names find, and that logs stopped arriving. The rest waits for the daily
+  # report, or comes as one message after these hours if the report is not due within an hour.
+  quiet:
+    enabled: true
+    from: '22:00'
+    to: '07:00'
+    urgent: [forwards, firewall-access, ips-inside]
 
 compare:
   # 0: new is what the last run did not have. With 7, something counts as new only if

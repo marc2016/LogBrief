@@ -74,6 +74,10 @@ const minutes = z
   .regex(/^[1-9]\d{0,3}[mh]$/, 'must be a number of minutes or hours such as 5m or 1h')
   .transform((value) => Number.parseInt(value, 10) * (value.endsWith('h') ? 3_600 : 60));
 
+const timeOfDay = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time in quotes such as "07:00"');
+
 /** Many lines with the same values within a short time. */
 const burst = z.strictObject({
   lines: z.int().min(2).max(1_000_000),
@@ -158,10 +162,7 @@ const schema = z
     field_names: z.record(field, text).default({}),
     schedule: z
       .strictObject({
-        time: z
-          .string()
-          .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time in quotes such as "07:00"')
-          .default('07:00'),
+        time: timeOfDay.default('07:00'),
         period: period.default(86_400),
         timezone: z
           .string()
@@ -181,6 +182,16 @@ const schema = z
         alerts: z.boolean().default(true),
         // For how long the heartbeat may have no lines. Without it, that is not checked.
         silence: minutes.optional(),
+        // When only what is urgent is sent at once. The rest waits for the daily report.
+        quiet: z
+          .strictObject({
+            enabled: z.boolean().default(true),
+            from: timeOfDay.default('22:00'),
+            to: timeOfDay.default('07:00'),
+            // Names of queries, here those for new ways in and for own devices that may be infected.
+            urgent: z.array(text).default(['forwards', 'firewall-access', 'ips-inside']),
+          })
+          .prefault({}),
       })
       .prefault({}),
     compare: z.strictObject({ remember_days: z.int().min(0).max(365).default(0) }).prefault({}),
@@ -298,6 +309,8 @@ const schema = z
       if (config.watch.silence < 2 * config.watch.every)
         problem(['watch', 'silence'], 'must be at least twice as long as watch.every');
     }
+    if (config.watch.quiet.from === config.watch.quiet.to)
+      problem(['watch', 'quiet', 'to'], 'must be another time than watch.quiet.from');
     if (config.queries.length === 0 && !config.templates.detect)
       problem(['queries'], 'is missing, and templates.detect is off');
     const names = new Set<string>();

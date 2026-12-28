@@ -9,7 +9,7 @@ import { ConfigError, fieldName, parseConfig } from '../src/config.ts';
 import { exampleTitles, examples } from '../src/examples.ts';
 import { runOnce } from '../src/run.ts';
 import { Settings } from '../src/settings.ts';
-import { english, saveTemplates, sourceOf, unknownTemplates } from '../src/templates.ts';
+import { english, saveTemplates, sourceOf, unknownNames } from '../src/templates.ts';
 import { createHandler } from '../src/web.ts';
 import { type FakeLoki, noSeries, temporary } from './helpers.ts';
 
@@ -159,7 +159,7 @@ test('queries can be switched off or kept from Claude, copies as well', async ()
   await settings.findTemplates(lokiWith('job="ipfire"'), now);
   assert.deepEqual(namesOf(settings), []);
   assert.equal(settings.config.claude.hints, 'Eigener Hinweis');
-  assert.deepEqual(unknownTemplates(settings.config), ['nope']);
+  assert.deepEqual(unknownNames(settings.config), ['nope']);
 });
 
 test('without templates, Loki is not asked, and own queries are needed', async () => {
