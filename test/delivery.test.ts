@@ -117,6 +117,7 @@ test('Pushover gets only numbers and a link, nothing from the logs or Claude', a
     headline: 'Zugriff von 203.0.113.7',
     alerts: [one, one, { ...one, within: 600 }] as Report['alerts'],
     gotThrough: [one] as Report['gotThrough'],
+    certificates: [{ domains: ['laptop-anna.example.org'], expires: report.created }],
     problems: ['connect ECONNREFUSED 192.168.1.10:3100'],
     rating: {
       status: 'attention' as const,
@@ -139,6 +140,7 @@ test('Pushover gets only numbers and a link, nothing from the logs or Claude', a
       'Etwas häuft sich',
       '2 neue Dinge sind aufgetaucht',
       'Von einer Angreiferliste durchgekommen: 1',
+      'Zertifikate zum Ansehen: 1',
       'Punkte zum Ansehen: 1',
       'Probleme bei diesem Lauf: 1',
       '',
@@ -178,6 +180,11 @@ test('Pushover gets only numbers and a link, nothing from the logs or Claude', a
   assert.deepEqual([told, start], [`${headline}\n`, 'https://logbrief.example.org/']);
   const failed = { ...report, status: 'failed' as const, headline, problems: secret.problems };
   assert.equal((await last(failed)).message, `${headline}\n`);
+  const { certificates } = secret;
+  assert.equal(
+    (await last({ ...failed, certificates })).message,
+    `${headline}\nZertifikate zum Ansehen: 1\n`,
+  );
 });
 
 test('Pushover is asked again after a fault, but not after a refusal', async (context) => {
