@@ -289,6 +289,20 @@ hours; `claude.questions_per_day` changes that, and 0 turns questions off. Witho
 everybody who can open the page can also ask. Queries and values that Claude does not get for the
 report (`claude: false`, `without_claude`, `private`) are kept from it here as well.
 
+### Wrong ratings
+
+Claude can be wrong. With a password, there is a link below the rating of a report and below each
+finding to say so: too serious, too harmless or not true, and in a sentence what is right instead.
+
+- The page of all reports then shows in how many of them you marked something, and leads to the list
+  of your corrections. What you do not mark counts as right, so the real share may be higher.
+- With each rating, Claude gets your newest 30 corrections and is told not to repeat the mistake. A
+  correction only advises Claude: what is new is still reported, and nothing is left out of the
+  counts. For that, mark the device as known.
+- Claude gets what it wrote then and your note. IP addresses and values of `private` fields are
+  replaced in both, as in the summary. Other names in your note are not.
+- Corrections are kept in `/data/corrections.json`, also after their report is removed.
+
 ### Addresses
 
 Tap an IP address in a report, in the logs or on the map to see everything about it on one page:
@@ -384,7 +398,7 @@ files and applies at once.
 - **Log lines are untrusted.** Anybody who can reach a logged service can write text into
   your logs. LogBrief cleans it, disables links and never lets it decide what is reported.
 - **Claude gets only counts** and the values counted by, no log lines. For questions these are
-  also counts by the hour. Claude Code runs without tools, files and settings and without your other secrets. It has to reach the
+  also counts by the hour, and for ratings your corrections of earlier ones. Claude Code runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
   cannot open connections. If you want to enforce it, allow the container only Loki, your
   delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, for your
