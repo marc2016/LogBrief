@@ -13,6 +13,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { isIP } from 'node:net';
+import { Guard, isHomeName } from './access.ts';
 import { readAddress } from './address.ts';
 import { blocklistFailure } from './blocklist.ts';
 import { clean } from './clean.ts';
@@ -79,6 +80,8 @@ export interface WebOptions {
   /** Without it nobody can ask Claude. */
   questions?: Questions;
   log?: (message: string) => void;
+  /** Stays the same when the settings change, so that nobody gets new attempts by that. */
+  guard?: Guard;
   /** Other than in the tests, the real one is used. */
   claudeCommand?: string;
   now?: () => number;
@@ -124,7 +127,7 @@ async function readForm(request: IncomingMessage): Promise<URLSearchParams | und
 
 /** Answers the requests with the settings as they are now. */
 export function createHandler(options: WebOptions): RequestListener {
-  const { settings, loki, runs, questions, now } = options;
+  const { settings, loki, runs, questions, now, guard = new Guard(options.log) } = options;
   const { config, secrets } = settings;
   const password = secrets.web?.password;
   const { language } = config.claude;
@@ -1114,14 +1117,21 @@ export function createHandler(options: WebOptions): RequestListener {
   }
 
   const digest = (text: string) => createHash('sha256').update(text).digest();
-  function mayEnter(request: IncomingMessage): boolean {
+  /** Whether a request has the password, or for how many seconds none is looked at. */
+  function mayEnter(request: IncomingMessage): boolean | number {
     if (!password) return true;
     const [scheme, value = ''] = (request.headers.authorization ?? '').split(' ');
     if (scheme?.toLowerCase() !== 'basic') return false;
+    const address = request.socket.remoteAddress ?? '';
+    const wait = guard.waitFor(address, clock());
+    if (wait > 0) return wait;
     const given = Buffer.from(value, 'base64')
       .toString('utf8')
       .replace(/^[^:]*:/, '');
-    return timingSafeEqual(digest(given), digest(password));
+    const hash = digest(given);
+    if (timingSafeEqual(hash, digest(password))) return true;
+    guard.wrong(address, hash.toString('hex'), clock());
+    return false;
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -1161,7 +1171,15 @@ export function createHandler(options: WebOptions): RequestListener {
       response.end(request.method === 'HEAD' ? undefined : icon.content);
       return;
     }
-    if (!mayEnter(request)) {
+    // With a password, a page from elsewhere gets nothing, because it does not know it.
+    if (!password && !isHomeName(request.headers.host))
+      return send(421, 'text/plain', w.foreignName);
+    const entry = mayEnter(request);
+    if (typeof entry === 'number') {
+      response.setHeader('retry-after', String(entry));
+      return send(429, 'text/plain', w.tooManyPasswords(entry));
+    }
+    if (!entry) {
       response.setHeader('www-authenticate', 'Basic realm="LogBrief", charset="UTF-8"');
       return send(401, 'text/plain', 'Password needed');
     }

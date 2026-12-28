@@ -2,6 +2,7 @@
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
+import { Guard, shortestPassword } from './access.ts';
 import { createAlertWatch } from './alerts.ts';
 import { updateBlocklist, watchBlocklist } from './blocklist.ts';
 import { claudeCode } from './claude-code.ts';
@@ -118,7 +119,9 @@ async function stayRunning(settings: Settings): Promise<void> {
 
   const { web } = settings.config;
   if (web) {
-    const handler = () => createHandler({ settings, loki: impatient(), runs, questions, log });
+    const guard = new Guard(log);
+    const handler = () =>
+      createHandler({ settings, loki: impatient(), runs, questions, guard, log });
     let current = handler();
     settings.onChange = () => {
       log('New settings');
@@ -127,6 +130,9 @@ async function stayRunning(settings: Settings): Promise<void> {
     };
     await startWeb((request, response) => current(request, response), web.port);
     log(`Web interface on port ${web.port}${settings.secrets.web ? '' : ', without a password'}`);
+    const { password } = settings.secrets.web ?? {};
+    if (password && password.length < shortestPassword)
+      log(`WEB_PASSWORD is short, better take one with at least ${shortestPassword} characters`);
   }
 
   // Before anything else, because new templates start the loop below again.

@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Document, isNode, isSeq, parse, parseDocument, stringify } from 'yaml';
+import { shortestPassword } from './access.ts';
 import { writeWhole } from './compare.ts';
 import type { Loki } from './loki.ts';
 import {
@@ -346,6 +347,20 @@ export function sentText(field: Field, form: URLSearchParams): string | undefine
   return text;
 }
 
+/** Where secrets are sent: a setting, or a secret that is an address itself. */
+const destinations: readonly {
+  of: SectionName;
+  address: string;
+  secrets: readonly SecretName[];
+}[] = [
+  { of: 'source', address: 'source.url', secrets: ['LOKI_PASSWORD', 'LOKI_TOKEN'] },
+  { of: 'delivery', address: 'delivery.ntfy.server', secrets: ['NTFY_TOPIC', 'NTFY_TOKEN'] },
+  { of: 'delivery', address: 'delivery.email.host', secrets: ['SMTP_PASSWORD'] },
+  { of: 'delivery', address: 'WEBHOOK_URL', secrets: ['WEBHOOK_TOKEN'] },
+];
+/** How the problem goes on after the name of the secret. */
+export const enterAgain = 'has to be entered again, because its address is another one';
+
 /** Marks in a form that a secret is to be taken out. */
 export const removal = (name: SecretName) => `remove.${name}`;
 
@@ -449,7 +464,9 @@ export class Settings {
 
   /** Saves what a form has for a page. Throws a ConfigError and saves nothing if it is wrong. */
   save(section: SectionName, form: URLSearchParams): void {
-    this.#keep(this.#with(section, form));
+    const kept = this.#with(section, form);
+    this.#checkSecrets(section, form, kept);
+    this.#keep(kept);
   }
 
   /** Adds an entry to the known ones, after those that are there. */
@@ -479,6 +496,33 @@ export class Settings {
     const isEmpty = isSeq(contents) && contents.items.length === 0;
     const text = isEmpty ? '' : document.toString({ lineWidth: 0 });
     this.save('known', new URLSearchParams({ known: text }));
+  }
+
+  /**
+   * Whoever knows the password of the web interface may use the other credentials, but not find
+   * them out. So those that are kept do not go to another address.
+   */
+  #checkSecrets(section: SectionName, form: URLSearchParams, kept: Kept): void {
+    const password = form.get('WEB_PASSWORD')?.trim();
+    if (section === 'access' && password && password.length < shortestPassword)
+      throw new ConfigError([`WEB_PASSWORD must have at least ${shortestPassword} characters`]);
+    const read = readConfig(this.#source, kept.values);
+    const secretOf = ({ secrets }: Kept, name: SecretName) =>
+      (secrets[name] ?? this.#env[name])?.trim() ?? '';
+    const problems = destinations.flatMap(({ of, address, secrets }) => {
+      if (of !== section) return [];
+      const field = groupsOf(section)
+        .flatMap(({ fields }) => fields)
+        .find(({ path }) => path === address);
+      const [before, after] = field
+        ? [this.text(field), this.#text(field, read, kept.values)]
+        : [this.#kept, kept].map((one) => secretOf(one, address as SecretName));
+      if (before === after) return [];
+      return secrets
+        .filter((name) => secretOf(kept, name) && !form.get(name)?.trim())
+        .map((name) => `${name} ${enterAgain}`);
+    });
+    if (problems.length > 0) throw new ConfigError(problems);
   }
 
   /** The configuration as it would be with a form. Throws a ConfigError if it is wrong. */

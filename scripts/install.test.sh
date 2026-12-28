@@ -102,6 +102,11 @@ check "language stays" grep -q '^  language: de$' "$ipfire/config.yaml"
 check ".env stays" cmp -s "$ipfire/.env" "$work/env.before"
 check "still valid" valid "$ipfire"
 
+echo "# A short password for the web interface"
+install '121112192.168.1.10\nshort\nlong enough pw\n' || cat "$work/output"
+check "asks again" shown 'at least 12 characters'
+check "takes the longer one" [ "$(value "$ipfire" WEB_PASSWORD)" = 'long enough pw' ]
+
 echo "# The other choices"
 install '1\n' || cat "$work/output"
 check "trial report" called 'compose run --rm logbrief run --dry-run'

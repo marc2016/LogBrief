@@ -1,0 +1,7 @@
+- [x] 1.1 Limit and log wrong passwords, and ask for a minimum length, also in `install.sh`, with tests
+- [x] 1.2 Without a password, answer only to addresses and names of the home network, with tests
+- [x] 1.3 Ask for credentials again when their address changes, with tests
+- [x] 1.4 Disable links from logs in sent reports, with tests
+- [x] 1.5 Replace IPv6 addresses with something attached, with tests
+- [x] 1.6 Build the image every week
+- [x] 1.7 README and example configuration

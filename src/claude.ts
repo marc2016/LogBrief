@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { clean } from './clean.ts';
+import { clean, withoutLinks } from './clean.ts';
 import type { Config, Secrets } from './config.ts';
 import { type Privacy, PrivateValue } from './privacy.ts';
 import { type Guide, guides } from './steps.ts';
@@ -187,7 +187,7 @@ function readAnswer<T>(finished: Finished, schema: z.ZodType<T>, timeout: number
 
 /** Text from Claude may repeat log text, so it is cleaned, and links cannot be opened. */
 function harmless(text: string, length: number): string {
-  return clean(text, length).replace(/\b(ht|f)tp(s?):\/\//gi, 'hxxp$2://');
+  return withoutLinks(clean(text, length));
 }
 
 export interface ClaudeOptions {

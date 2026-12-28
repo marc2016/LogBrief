@@ -428,7 +428,12 @@ ask_web() {
       ask_address
       set_env WEB_BIND "$address"
       web_address="$address"
-      ask_secret "$(t 'Passwort (Enter: eines erzeugen)' 'Password (Enter: generate one)')" optional
+      while :; do
+        ask_secret "$(t 'Passwort (Enter: eines erzeugen)' 'Password (Enter: generate one)')" optional
+        if [ -z "$answer" ] || [ "${#answer}" -ge 12 ]; then break; fi
+        problem 'Bitte mindestens 12 Zeichen, sonst lässt es sich erraten.' \
+          'Please use at least 12 characters, otherwise it can be guessed.'
+      done
       if [ -z "$answer" ]; then answer="$(random 8)"; web_password="$answer"; fi
       set_env WEB_PASSWORD "$answer" ;;
     local)

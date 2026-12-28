@@ -2,6 +2,7 @@
 // Claude's rating cannot remove it or make it look harmless.
 import type { CertificateWarning } from './certificates.ts';
 import type { Rating } from './claude.ts';
+import { withoutLinks } from './clean.ts';
 import type { ComparedQuery } from './compare.ts';
 import { type Config, fieldName, type Query, queryFields } from './config.ts';
 import { connectionsOf } from './connections.ts';
@@ -635,7 +636,9 @@ export function renderText(report: Report): string {
     const [first] = fields;
     const shown = (value: string) => {
       const origin = originIn(report, value);
-      return origin ? `${value} [${fullOriginText(origin, report.language)}]` : value;
+      // Programs for messages and mails would let a stranger's address be tapped.
+      const harmless = withoutLinks(value);
+      return origin ? `${harmless} [${fullOriginText(origin, report.language)}]` : harmless;
     };
     const values =
       fields.length === 1 && first![0] === title
@@ -659,11 +662,15 @@ export function renderText(report: Report): string {
     blocks.push(
       [
         `${t.certificates.title}:`,
-        ...report.certificates.map((one) => `- ${certificateText(one, report)}`),
+        ...report.certificates.map((one) => `- ${withoutLinks(certificateText(one, report))}`),
       ].join('\n'),
     );
   if (report.problems.length > 0)
-    blocks.push([`${t.problems}:`, ...report.problems.map((problem) => `- ${problem}`)].join('\n'));
+    blocks.push(
+      [`${t.problems}:`, ...report.problems.map((problem) => `- ${withoutLinks(problem)}`)].join(
+        '\n',
+      ),
+    );
   if (report.rating) {
     blocks.push(report.rating.summary);
     const findings = report.rating.findings.map((finding, i) =>
@@ -679,7 +686,9 @@ export function renderText(report: Report): string {
     else if (report.status === 'ok') blocks.push(t.nothingTodo);
   }
   const instructions = (title: string, steps: readonly Steps[]) => {
-    const lines = stepTexts(report.language, steps).map((step, i) => `${i + 1}. ${step}`);
+    const lines = stepTexts(report.language, steps).map(
+      (step, i) => `${i + 1}. ${withoutLinks(step)}`,
+    );
     if (lines.length > 0) blocks.push([`${t.steps}, ${title}:`, ...lines].join('\n'));
   };
   const withSteps = report.alerts.flatMap(({ steps, title }) => (steps ? [{ steps, title }] : []));

@@ -12,6 +12,22 @@ test('replaces all addresses and puts them back', () => {
   assert.equal(privacy.restore(hidden), text);
 });
 
+test('replaces IPv6 addresses with something attached', () => {
+  const privacy = createPrivacy({ replace: 'all', keep: [] });
+  for (const text of [
+    '2001:db8:1:2:3:4:5:6:443',
+    'iface:2001:db8:1:2:3:4:5:6',
+    '2001:db8::1.443',
+    '2001:db8:1:2:3:4:5:6.443,',
+  ]) {
+    const hidden = privacy.hide(text);
+    assert.doesNotMatch(hidden, /2001|db8/, text);
+    assert.equal(privacy.restore(hidden), text);
+  }
+  const open = createPrivacy({ replace: 'public', keep: [] });
+  assert.equal(open.hide('fd00::1.443'), 'fd00::1.443');
+});
+
 test('leaves alone what is no address', () => {
   const privacy = createPrivacy({ replace: 'all', keep: [] });
   for (const text of ['07:00:01', 'aa:bb:cc:dd:ee:ff', 'v1.2.3', '1.2.3.400', 'cafe'])
