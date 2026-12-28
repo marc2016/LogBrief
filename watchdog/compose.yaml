@@ -1,0 +1,19 @@
+# The watchdog, on another machine than LogBrief. See README.md.
+services:
+  watchdog:
+    image: ghcr.io/marc2016/logbrief
+    command: [watchdog]
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    ports: ['${WATCHDOG_BIND:?set it in .env}:3103:8080']
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: ['/tmp:mode=1777']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+
+volumes:
+  data:

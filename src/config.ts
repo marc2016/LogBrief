@@ -527,6 +527,8 @@ export interface Secrets {
   smtp: { username: string; password: string } | undefined;
   webhook: { url: string; token?: string | undefined } | undefined;
   web?: { password: string } | undefined;
+  /** Where signs of life go, see src/watchdog.ts. */
+  watchdog?: { url: string } | undefined;
 }
 
 /** Every environment variable that LogBrief takes a secret from. */
@@ -541,6 +543,7 @@ export const secretNames = [
   'SMTP_PASSWORD',
   'WEBHOOK_URL',
   'WEBHOOK_TOKEN',
+  'WATCHDOG_URL',
   'LOKI_TOKEN',
   'LOKI_USERNAME',
   'LOKI_PASSWORD',
@@ -628,8 +631,14 @@ export function findSecrets(
     else webhook = { url, token: get('WEBHOOK_TOKEN') };
   }
 
+  let watchdog: Secrets['watchdog'];
+  const url = get('WATCHDOG_URL');
+  if (url && /^https?:\/\//.test(url) && URL.canParse(url) && !new URL(url).username)
+    watchdog = { url };
+  else if (url) problems.push('WATCHDOG_URL must be a web address without user name and password');
+
   const password = config.web ? get('WEB_PASSWORD') : undefined;
 
   const web = password ? { password } : undefined;
-  return { secrets: { claude, loki, pushover, ntfy, smtp, webhook, web }, problems };
+  return { secrets: { claude, loki, pushover, ntfy, smtp, webhook, web, watchdog }, problems };
 }

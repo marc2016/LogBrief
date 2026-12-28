@@ -1,0 +1,4 @@
+- [x] 1.1 Signs of life in the loop of `serve`, with tests
+- [x] 1.2 `WATCHDOG_URL` in the environment and the web interface, with tests
+- [x] 1.3 Command `watchdog` with its messages, with tests
+- [x] 1.4 Compose file, instructions, README and smoke test

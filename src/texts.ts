@@ -65,6 +65,19 @@ const en = {
   unreadableSince: (time: string) => `This has been so since about ${time}.`,
   backHeadline: 'Logs arrive again',
   back: (time: string) => `They had been missing since about ${time}.`,
+  watchdog: {
+    metHeadline: 'The watchdog is on guard',
+    met: 'LogBrief gives signs of life. If they stop, a message comes from here.',
+    downHeadline: 'LogBrief is not heard from',
+    down: (time: string) =>
+      `The last sign of life came at about ${time}. Either LogBrief or its machine is down, the ` +
+      'network between them is interrupted, or a report could not be sent.',
+    never: (time: string) =>
+      `No sign of life has come since the watchdog was started at about ${time}. Is its address ` +
+      'set in the settings of LogBrief under "Monitoring", and can LogBrief reach it?',
+    backHeadline: 'LogBrief is heard from again',
+    back: (time: string) => `It had been silent since about ${time}.`,
+  },
   ownAddress: 'own address',
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
@@ -374,6 +387,10 @@ const en = {
       SMTP_PASSWORD: ['Password'],
       WEBHOOK_URL: ['Address', 'Beginning with https:// or http://'],
       WEBHOOK_TOKEN: ['Token', 'Sent as Authorization: Bearer'],
+      WATCHDOG_URL: [
+        'Address of the watchdog',
+        'It gets a sign of life every five minutes and tells you when they stop. The README says how to set it up',
+      ],
       CLAUDE_CODE_OAUTH_TOKEN: ['Token of the subscription', 'From claude setup-token'],
       ANTHROPIC_API_KEY: ['Or an API key', 'A new one replaces the token, and the other way round'],
       LOKI_USERNAME: ['User name', 'Only if Loki asks for it, together with the password'],
@@ -458,6 +475,19 @@ const de: Texts = {
   unreadableSince: (time) => `Das ist seit etwa ${time} so.`,
   backHeadline: 'Es kommen wieder Logs an',
   back: (time) => `Sie haben seit etwa ${time} gefehlt.`,
+  watchdog: {
+    metHeadline: 'Der Wächter passt auf',
+    met: 'LogBrief gibt Lebenszeichen. Bleiben sie aus, kommt von hier eine Nachricht.',
+    downHeadline: 'LogBrief meldet sich nicht',
+    down: (time) =>
+      `Das letzte Lebenszeichen kam am ${time}. Entweder läuft LogBrief oder sein Rechner ` +
+      'nicht, das Netz dazwischen ist unterbrochen, oder ein Bericht ließ sich nicht verschicken.',
+    never: (time) =>
+      `Seit dem Start des Wächters am ${time} kam noch kein Lebenszeichen. Steht seine ` +
+      'Adresse in den Einstellungen von LogBrief unter „Überwachung“, und kann LogBrief ihn erreichen?',
+    backHeadline: 'LogBrief meldet sich wieder',
+    back: (time) => `Es war seit etwa ${time} still.`,
+  },
   ownAddress: 'eigene Adresse',
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
@@ -776,6 +806,10 @@ const de: Texts = {
       SMTP_PASSWORD: ['Passwort'],
       WEBHOOK_URL: ['Adresse', 'Beginnt mit https:// oder http://'],
       WEBHOOK_TOKEN: ['Token', 'Wird als Authorization: Bearer gesendet'],
+      WATCHDOG_URL: [
+        'Adresse des Wächters',
+        'Er bekommt alle fünf Minuten ein Lebenszeichen und meldet sich, wenn sie ausbleiben. Wie man ihn einrichtet, steht in der README',
+      ],
       CLAUDE_CODE_OAUTH_TOKEN: ['Token des Abos', 'Aus claude setup-token'],
       ANTHROPIC_API_KEY: ['Oder ein API-Schlüssel', 'Ein neuer ersetzt den Token und umgekehrt'],
       LOKI_USERNAME: ['Benutzername', 'Nur wenn Loki es verlangt, zusammen mit dem Passwort'],

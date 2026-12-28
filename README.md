@@ -39,6 +39,8 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
   complains about
 - [`examples/home-assistant/`](examples/home-assistant/): refused logins, banned addresses and
   errors
+- [`watchdog/`](watchdog/): a message when LogBrief itself is down, from another
+  machine
 - [`examples/generic/`](examples/generic/): a start for other logs
 
 ## How it works
@@ -54,6 +56,9 @@ If Loki is empty or cannot be reached, you get a message about that. With `watch
 within the day: LogBrief then checks every few minutes whether logs still arrive, and tells you
 when they stop and when they are back. If Claude fails, the
 report comes without a rating.
+
+That LogBrief itself or its machine is down, it cannot tell. For that there is a
+[watchdog](watchdog/) for another machine, such as a Raspberry Pi.
 
 What is new in a count set to `new: alert`, such as a port that can be reached from the outside
 for the first time, does not wait for the next morning: the same checks send it at once. Claude
