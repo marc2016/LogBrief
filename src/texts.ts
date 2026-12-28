@@ -35,6 +35,7 @@ const en = {
   problems: 'Problems of this run',
   todo: 'What to do',
   nothingTodo: 'Nothing to do.',
+  steps: 'How to check it in IPFire',
   numbers: 'Numbers',
   previously: (total: string) => `before: ${total}`,
   leftOut: (count: string) => `${count} known left out`,
@@ -65,6 +66,19 @@ const en = {
   unreadableSince: (time: string) => `This has been so since about ${time}.`,
   backHeadline: 'Logs arrive again',
   back: (time: string) => `They had been missing since about ${time}.`,
+  watchdog: {
+    metHeadline: 'The watchdog is on guard',
+    met: 'LogBrief gives signs of life. If they stop, a message comes from here.',
+    downHeadline: 'LogBrief is not heard from',
+    down: (time: string) =>
+      `The last sign of life came at about ${time}. Either LogBrief or its machine is down, the ` +
+      'network between them is interrupted, or a report could not be sent.',
+    never: (time: string) =>
+      `No sign of life has come since the watchdog was started at about ${time}. Is its address ` +
+      'set in the settings of LogBrief under "Monitoring", and can LogBrief reach it?',
+    backHeadline: 'LogBrief is heard from again',
+    back: (time: string) => `It had been silent since about ${time}.`,
+  },
   ownAddress: 'own address',
   devices: {
     newCountry: 'Device in contact with a new country',
@@ -75,8 +89,19 @@ const en = {
     minutes: (count: string) => `every ${count} minutes`,
     hours: (count: string) => `every ${count} hours`,
   },
+  heldBack: 'Some of this was found during the quiet hours.',
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
+  /** For messages that name no addresses. */
+  short: {
+    findings: (count: string) => `Things to look at: ${count}`,
+    gotThrough: (count: string) => `Got through from a blocklist: ${count}`,
+    certificates: (count: string) => `Certificates to look at: ${count}`,
+    problems: (count: string) => `Problems of this run: ${count}`,
+    rising: (count: string) => `Queries with rising numbers: ${count}`,
+    details: 'The web interface has the details.',
+    open: 'Open in LogBrief',
+  },
   week: {
     name: 'weekly report',
     rising: (titles: string[]) => `More of: ${titles.join(', ')}`,
@@ -90,6 +115,19 @@ const en = {
     more: (title: string) => `Became more: ${title}`,
   },
   listed: 'on a blocklist',
+  certificates: {
+    title: 'Certificates',
+    expires: (date: string, days: number) =>
+      `expires on ${date}, ${days === 0 ? 'within a day' : days === 1 ? 'in 1 day' : `in ${days} days`}`,
+    expired: (date: string) => `expired on ${date}`,
+    unreadable: (reason: string) => `could not be checked: ${reason}`,
+    otherNames: 'the certificate is for other names',
+    notOwn: 'it does not lead to one of your own addresses',
+    expiringHeadline: (count: number) =>
+      count === 1 ? 'A certificate expires soon' : `${count} certificates expire soon`,
+    expiredHeadline: 'A certificate has expired',
+    unreadableHeadline: 'A certificate could not be checked',
+  },
   gotThrough: 'Got through from a blocklist',
   gotThroughNote:
     'Often these are only scanners that look at a start page. Look closer at services that nobody else uses from outside.',
@@ -175,6 +213,41 @@ const en = {
     gone: 'There is nothing here that can be marked.',
     remove: 'Remove',
     changed: 'The list has changed in the meantime. This is how it is now.',
+  },
+  corrections: {
+    name: 'Ratings by Claude',
+    title: 'Rating is wrong',
+    short: 'Is wrong',
+    change: 'Change',
+    description:
+      'Your correction counts in the statistics, and Claude gets it with the next ratings.',
+    said: 'Claude said',
+    what: 'What is wrong?',
+    choices: {
+      strict: 'Too serious: this is harmless',
+      harmless: 'Too harmless: this is more serious, or something was missed',
+      wrong: 'Not true',
+    },
+    verdicts: { strict: 'too serious', harmless: 'too harmless', wrong: 'not true' },
+    note: 'What is right? (optional)',
+    noteExample: 'This is the backup of my NAS, every night at three.',
+    noteHint:
+      'Claude reads this text. LogBrief replaces IP addresses and private values in it as set ' +
+      'under privacy, but not other names.',
+    save: 'Save',
+    remove: 'Is right after all',
+    chooseOne: 'Choose what is wrong.',
+    gone: 'This rating does not exist any more.',
+    of: (wrong: string, all: string) => `${wrong} of ${all}`,
+    share: (percent: number) => `${percent}%`,
+    reports: 'reports in which you marked something as wrong',
+    countNote:
+      'Counts all kept reports with a rating. What you do not mark counts as right, so the real ' +
+      'share may be higher.',
+    none: 'You have not marked anything yet. Below each rating in a report there is a link for that.',
+    needsPassword: 'To mark ratings, LogBrief needs a password (WEB_PASSWORD).',
+    yours: 'Your corrections',
+    sent: 'Claude gets the newest 30 with each rating. They stay when their report is removed.',
   },
   map: {
     name: 'Map',
@@ -269,6 +342,7 @@ const en = {
     adoptNote:
       'These still come from .env. After taking them over, LogBrief no longer needs them there:',
     adoptButton: 'Take over',
+    nothingUrgent: 'No query sends anything at once yet.',
     allHere: 'No credentials come from .env any more.',
     note:
       'The port, the data directory and delivery to files stay in config.yaml. Without HTTPS, what ' +
@@ -296,6 +370,11 @@ const en = {
       nothing: 'Saved. No further logs were found',
       failed: 'Saved, but Loki could not be asked',
     },
+    checked: {
+      title: 'Last check',
+      nothing: 'Nothing has been checked yet. That happens with each daily report.',
+      until: (date: string) => `valid until ${date}`,
+    },
     sections: {
       delivery: ['Delivery', 'Where the reports are sent. Without any way, they are only here.'],
       claude: ['Claude', 'The rating, its language and the access.'],
@@ -303,6 +382,7 @@ const en = {
       watch: ['Monitoring', 'Checks between the daily reports.'],
       known: ['Known devices', 'Devices and addresses that are not reported.'],
       services: ['Services', 'Which service is behind a domain, shown with its name and logo.'],
+      certificates: ['Certificates', 'A warning before those of your web services expire.'],
       privacy: ['Addresses', 'What Claude gets to see of them, and what is shown next to them.'],
       queries: ['Queries', 'What is counted in the logs.'],
       source: ['Loki', 'Where the logs come from.'],
@@ -314,6 +394,11 @@ const en = {
     >,
     /** The name of each setting and credential, and how it has to look. */
     fields: {
+      'delivery.pushover.link': [
+        'Address of this web interface',
+        'For the link in the message, such as http://192.168.1.10:8080. Empty: no link',
+      ],
+      'delivery.pushover.full': ['Send the whole report, with addresses and names'],
       'delivery.ntfy.server': ['Server'],
       'delivery.email.host': ['Mail server', 'Such as smtp.example.org'],
       'delivery.email.port': ['Port'],
@@ -341,12 +426,33 @@ const en = {
         'Message if no logs arrive for',
         'Such as 1h, at least twice the interval above. Needs the heartbeat under Loki. Empty: no message',
       ],
+      'watch.quiet.enabled': ['Quiet hours: only send what is urgent at once'],
+      'watch.quiet.from': ['Quiet from'],
+      'watch.quiet.to': [
+        'Quiet until',
+        'Everything else waits until then, usually for the daily report',
+      ],
+      'watch.quiet.urgent': [
+        'Urgent, so also sent in the quiet hours',
+        'If logs stop arriving at all, the message always comes at once.',
+      ],
       known: ['Known devices', 'As under known in config.yaml'],
       services: [
         'Domain, or address with port',
         'Leave a service empty and LogBrief recognises it by its domain. Any name is possible, ' +
           'a known one also brings its logo. A - shows no service. ' +
           'LogBrief downloads an own logo once and renews it when you save.',
+      ],
+      'certificates.enabled': ['Warn before certificates expire'],
+      'certificates.days': ['Days before', 'Certificates are usually renewed 30 days before'],
+      'certificates.detect': ['Check the services in the logs of the reverse proxy'],
+      'certificates.connect': [
+        'Address of the reverse proxy',
+        'Such as 192.168.1.5 or 192.168.1.5:8443. Only needed if your domains cannot be reached from the home network',
+      ],
+      'certificates.domains': [
+        'More services',
+        'One in each line, such as cloud.example.org or 192.168.1.5:8006',
       ],
       'privacy.replace': ['Hide from Claude'],
       'privacy.keep': ['Never hide', 'One address or network in each line'],
@@ -383,6 +489,10 @@ const en = {
       SMTP_PASSWORD: ['Password'],
       WEBHOOK_URL: ['Address', 'Beginning with https:// or http://'],
       WEBHOOK_TOKEN: ['Token', 'Sent as Authorization: Bearer'],
+      WATCHDOG_URL: [
+        'Address of the watchdog',
+        'It gets a sign of life every five minutes and tells you when they stop. The README says how to set it up',
+      ],
       CLAUDE_CODE_OAUTH_TOKEN: ['Token of the subscription', 'From claude setup-token'],
       ANTHROPIC_API_KEY: ['Or an API key', 'A new one replaces the token, and the other way round'],
       LOKI_USERNAME: ['User name', 'Only if Loki asks for it, together with the password'],
@@ -436,6 +546,7 @@ const de: Texts = {
   problems: 'Probleme bei diesem Lauf',
   todo: 'Was zu tun ist',
   nothingTodo: 'Nichts zu tun.',
+  steps: 'So prüfst du es in IPFire',
   numbers: 'Zahlen',
   previously: (total) => `vorher: ${total}`,
   leftOut: (count) => `${count} bekannte ausgelassen`,
@@ -467,6 +578,19 @@ const de: Texts = {
   unreadableSince: (time) => `Das ist seit etwa ${time} so.`,
   backHeadline: 'Es kommen wieder Logs an',
   back: (time) => `Sie haben seit etwa ${time} gefehlt.`,
+  watchdog: {
+    metHeadline: 'Der Wächter passt auf',
+    met: 'LogBrief gibt Lebenszeichen. Bleiben sie aus, kommt von hier eine Nachricht.',
+    downHeadline: 'LogBrief meldet sich nicht',
+    down: (time) =>
+      `Das letzte Lebenszeichen kam am ${time}. Entweder läuft LogBrief oder sein Rechner ` +
+      'nicht, das Netz dazwischen ist unterbrochen, oder ein Bericht ließ sich nicht verschicken.',
+    never: (time) =>
+      `Seit dem Start des Wächters am ${time} kam noch kein Lebenszeichen. Steht seine ` +
+      'Adresse in den Einstellungen von LogBrief unter „Überwachung“, und kann LogBrief ihn erreichen?',
+    backHeadline: 'LogBrief meldet sich wieder',
+    back: (time) => `Es war seit etwa ${time} still.`,
+  },
   ownAddress: 'eigene Adresse',
   devices: {
     newCountry: 'Gerät mit Kontakt in ein neues Land',
@@ -477,8 +601,18 @@ const de: Texts = {
     minutes: (count) => `alle ${count} Minuten`,
     hours: (count) => `alle ${count} Stunden`,
   },
+  heldBack: 'Einiges davon stammt aus den Ruhezeiten.',
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
+  short: {
+    findings: (count) => `Punkte zum Ansehen: ${count}`,
+    gotThrough: (count) => `Von einer Angreiferliste durchgekommen: ${count}`,
+    certificates: (count) => `Zertifikate zum Ansehen: ${count}`,
+    problems: (count) => `Probleme bei diesem Lauf: ${count}`,
+    rising: (count) => `Abfragen mit steigenden Zahlen: ${count}`,
+    details: 'Die Einzelheiten stehen in der Web-Oberfläche.',
+    open: 'In LogBrief öffnen',
+  },
   week: {
     name: 'Wochenbericht',
     rising: (titles) => `Mehr geworden: ${titles.join(', ')}`,
@@ -492,6 +626,19 @@ const de: Texts = {
     more: (title) => `Mehr geworden: ${title}`,
   },
   listed: 'auf Angreiferliste',
+  certificates: {
+    title: 'Zertifikate',
+    expires: (date, days) =>
+      `läuft am ${date} ab, ${days === 0 ? 'in weniger als einem Tag' : days === 1 ? 'in 1 Tag' : `in ${days} Tagen`}`,
+    expired: (date) => `ist am ${date} abgelaufen`,
+    unreadable: (reason) => `konnte nicht geprüft werden: ${reason}`,
+    otherNames: 'das Zertifikat gilt für andere Namen',
+    notOwn: 'die Domain führt zu keiner deiner eigenen Adressen',
+    expiringHeadline: (count) =>
+      count === 1 ? 'Ein Zertifikat läuft bald ab' : `${count} Zertifikate laufen bald ab`,
+    expiredHeadline: 'Ein Zertifikat ist abgelaufen',
+    unreadableHeadline: 'Ein Zertifikat konnte nicht geprüft werden',
+  },
   gotThrough: 'Durchgekommen trotz Angreiferliste',
   gotThroughNote:
     'Oft sind das nur Scanner, die sich eine Startseite ansehen. Genauer hinsehen lohnt sich bei Diensten, die sonst niemand von außen nutzt.',
@@ -582,6 +729,41 @@ const de: Texts = {
     gone: 'Hier ist nichts, das sich markieren lässt.',
     remove: 'Entfernen',
     changed: 'Die Liste hat sich inzwischen geändert. So sieht sie jetzt aus.',
+  },
+  corrections: {
+    name: 'Claudes Einschätzungen',
+    title: 'Einschätzung stimmt nicht',
+    short: 'Stimmt nicht',
+    change: 'Ändern',
+    description:
+      'Deine Korrektur zählt in der Statistik, und Claude bekommt sie bei den nächsten Einschätzungen mit.',
+    said: 'Claude schrieb',
+    what: 'Was stimmt nicht?',
+    choices: {
+      strict: 'Zu streng: Das ist harmlos',
+      harmless: 'Zu harmlos: Das ist ernster, oder es fehlt etwas',
+      wrong: 'Inhaltlich falsch',
+    },
+    verdicts: { strict: 'zu streng', harmless: 'zu harmlos', wrong: 'inhaltlich falsch' },
+    note: 'Was stimmt stattdessen? (freiwillig)',
+    noteExample: 'Das ist die Sicherung meines NAS, jede Nacht um drei.',
+    noteHint:
+      'Claude liest diesen Text. IP-Adressen und private Werte ersetzt LogBrief darin so, wie es ' +
+      'unter Datenschutz eingestellt ist, andere Namen aber nicht.',
+    save: 'Speichern',
+    remove: 'Stimmt doch',
+    chooseOne: 'Wähle aus, was nicht stimmt.',
+    gone: 'Diese Einschätzung gibt es nicht mehr.',
+    of: (wrong, all) => `${wrong} von ${all}`,
+    share: (percent) => `${percent} %`,
+    reports: 'Berichte, in denen du etwas beanstandet hast',
+    countNote:
+      'Gezählt werden alle aufbewahrten Berichte mit Einschätzung. Was du nicht markierst, gilt als ' +
+      'richtig. Der wahre Anteil kann also höher sein.',
+    none: 'Du hast noch nichts markiert. Unter jeder Einschätzung im Bericht gibt es dafür einen Link.',
+    needsPassword: 'Zum Markieren braucht LogBrief ein Passwort (WEB_PASSWORD).',
+    yours: 'Deine Korrekturen',
+    sent: 'Claude bekommt bei jeder Einschätzung die neuesten 30 mit. Sie bleiben, auch wenn der Bericht gelöscht ist.',
   },
   map: {
     name: 'Karte',
@@ -675,6 +857,7 @@ const de: Texts = {
     adoptNote:
       'Diese kommen noch aus der .env. Nach dem Übernehmen braucht LogBrief sie dort nicht mehr:',
     adoptButton: 'Übernehmen',
+    nothingUrgent: 'Noch meldet keine Abfrage etwas sofort.',
     allHere: 'Aus der .env kommen keine Zugangsdaten mehr.',
     note:
       'Port, Datenverzeichnis und Ablage als Datei bleiben in der config.yaml. Ohne HTTPS gehen ' +
@@ -702,6 +885,11 @@ const de: Texts = {
       nothing: 'Gespeichert. Es wurden keine weiteren Logs gefunden',
       failed: 'Gespeichert, aber Loki war nicht erreichbar',
     },
+    checked: {
+      title: 'Letzte Prüfung',
+      nothing: 'Noch wurde nichts geprüft. Das geschieht mit jedem täglichen Bericht.',
+      until: (date) => `gültig bis ${date}`,
+    },
     sections: {
       delivery: ['Versand', 'Wohin die Berichte gehen. Ohne Versandweg stehen sie nur hier.'],
       claude: ['Claude', 'Die Bewertung, ihre Sprache und der Zugang.'],
@@ -709,6 +897,7 @@ const de: Texts = {
       watch: ['Überwachung', 'Prüfungen zwischen den täglichen Berichten.'],
       known: ['Bekannte Geräte', 'Geräte und Adressen, die nicht gemeldet werden.'],
       services: ['Dienste', 'Welcher Dienst hinter einer Domain steckt, mit Name und Logo.'],
+      certificates: ['Zertifikate', 'Eine Warnung, bevor die deiner Webdienste ablaufen.'],
       privacy: ['Adressen', 'Was Claude davon zu sehen bekommt und was daneben steht.'],
       queries: ['Abfragen', 'Was in den Logs gezählt wird.'],
       source: ['Loki', 'Woher die Logs kommen.'],
@@ -716,6 +905,11 @@ const de: Texts = {
     },
     channels: { pushover: 'Pushover', ntfy: 'ntfy', email: 'E-Mail', webhook: 'Webhook' },
     fields: {
+      'delivery.pushover.link': [
+        'Adresse dieser Web-Oberfläche',
+        'Für den Link in der Nachricht, zum Beispiel http://192.168.1.10:8080. Leer: kein Link',
+      ],
+      'delivery.pushover.full': ['Den ganzen Bericht schicken, mit Adressen und Namen'],
       'delivery.ntfy.server': ['Server'],
       'delivery.email.host': ['Mailserver', 'Zum Beispiel smtp.example.org'],
       'delivery.email.port': ['Port'],
@@ -743,12 +937,30 @@ const de: Texts = {
         'Melden, wenn keine Logs kommen seit',
         'Zum Beispiel 1h, mindestens doppelt so lang wie der Abstand oben. Braucht das Lebenszeichen unter Loki. Leer: keine Meldung',
       ],
+      'watch.quiet.enabled': ['Ruhezeiten: nur Dringendes sofort melden'],
+      'watch.quiet.from': ['Ruhe von'],
+      'watch.quiet.to': ['Ruhe bis', 'Alles andere wartet so lange, meist auf den Tagesbericht'],
+      'watch.quiet.urgent': [
+        'Dringend, also auch in den Ruhezeiten',
+        'Bleiben die Logs ganz aus, kommt die Meldung immer sofort.',
+      ],
       known: ['Bekannte Geräte', 'Wie unter known in der config.yaml'],
       services: [
         'Domain oder Adresse mit Port',
         'Bleibt ein Dienst leer, erkennt LogBrief ihn an der Domain. Jeder Name ist möglich, ein ' +
           'bekannter bringt sein Logo mit. Ein - zeigt keinen Dienst. ' +
           'Ein eigenes Logo lädt LogBrief einmal herunter und erneuert es beim Speichern.',
+      ],
+      'certificates.enabled': ['Vor ablaufenden Zertifikaten warnen'],
+      'certificates.days': ['Tage vorher', 'Erneuert werden Zertifikate meist 30 Tage vorher'],
+      'certificates.detect': ['Dienste aus den Logs des Reverse Proxys prüfen'],
+      'certificates.connect': [
+        'Adresse des Reverse Proxys',
+        'Zum Beispiel 192.168.1.5 oder 192.168.1.5:8443. Nur nötig, wenn deine Domains aus dem Heimnetz nicht erreichbar sind',
+      ],
+      'certificates.domains': [
+        'Weitere Dienste',
+        'Einer je Zeile, zum Beispiel cloud.example.org oder 192.168.1.5:8006',
       ],
       'privacy.replace': ['Vor Claude verbergen'],
       'privacy.keep': ['Nie verbergen', 'Eine Adresse oder ein Netz je Zeile'],
@@ -794,6 +1006,10 @@ const de: Texts = {
       SMTP_PASSWORD: ['Passwort'],
       WEBHOOK_URL: ['Adresse', 'Beginnt mit https:// oder http://'],
       WEBHOOK_TOKEN: ['Token', 'Wird als Authorization: Bearer gesendet'],
+      WATCHDOG_URL: [
+        'Adresse des Wächters',
+        'Er bekommt alle fünf Minuten ein Lebenszeichen und meldet sich, wenn sie ausbleiben. Wie man ihn einrichtet, steht in der README',
+      ],
       CLAUDE_CODE_OAUTH_TOKEN: ['Token des Abos', 'Aus claude setup-token'],
       ANTHROPIC_API_KEY: ['Oder ein API-Schlüssel', 'Ein neuer ersetzt den Token und umgekehrt'],
       LOKI_USERNAME: ['Benutzername', 'Nur wenn Loki es verlangt, zusammen mit dem Passwort'],

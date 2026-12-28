@@ -39,7 +39,7 @@ newest lines of a query with their fields as columns, for a chosen period and se
 ### Requirement: Safe to show
 
 The web interface SHALL NOT change anything other than starting a report, asking Claude
-and, with a password, the settings. It SHALL show texts from logs as text only and SHALL ask for the password if one is
+and, with a password, the settings and the corrections of ratings. It SHALL show texts from logs as text only and SHALL ask for the password if one is
 set. It SHALL allow no scripts, except on the map: there only files of LogBrief, which SHALL reach
 no other server.
 
@@ -51,7 +51,7 @@ no other server.
 #### Scenario: Without the password
 
 - **WHEN** a password is set and a request does not have it
-- **THEN** nothing of the reports, logs or settings is sent, no report can be started, no question asked and no setting changed
+- **THEN** nothing of the reports, logs or settings is sent, no report can be started, no question asked and no setting or correction changed
 
 #### Scenario: Scripts on the map
 
@@ -249,3 +249,13 @@ for them without it.
 
 - **WHEN** a password is set and a browser asks for the icon without it
 - **THEN** it gets the icon, but nothing else
+
+### Requirement: Instructions next to what they are for
+
+The web interface SHALL show instructions below the new values they are for, and with a finding of
+Claude so that they can be opened there.
+
+#### Scenario: Opening them
+
+- **WHEN** somebody opens the instructions of a finding
+- **THEN** the steps appear below it, without scripts

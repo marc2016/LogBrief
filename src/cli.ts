@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { once } from 'node:events';
 import { parseArgs } from 'node:util';
 import packageJson from '../package.json' with { type: 'json' };
 import { createAlertWatch } from './alerts.ts';
@@ -11,12 +12,13 @@ import { updateLogos } from './logos.ts';
 import { updateOrigins, watchOrigins } from './origins.ts';
 import { watchOwnAddress } from './own.ts';
 import { Questions } from './questions.ts';
-import { renderText, reportTitle } from './report.ts';
-import { reportFailure, type RunOptions, runOnce, type RunResult } from './run.ts';
-import { idle, isAlive, Runs, serve } from './serve.ts';
+import { renderText, type Report, reportTitle } from './report.ts';
+import { reportFailure, type RunOptions, runOnce, type RunResult, send } from './run.ts';
+import { idle, isAlive, markAlive, Runs, serve } from './serve.ts';
 import { Settings } from './settings.ts';
-import { unknownTemplates } from './templates.ts';
+import { unknownNames } from './templates.ts';
 import { createLogWatch } from './watch.ts';
+import { createSign, createSignServer, keepWatch, readWatchdog, Watch } from './watchdog.ts';
 import { createHandler, startWeb } from './web.ts';
 import { runWeek } from './week.ts';
 
@@ -26,7 +28,8 @@ Commands:
   serve      Stay running and report at the configured time
   run        Make and send a report now
   check      Check the configuration and the secrets, then stop
-  health     Tell whether serve is running well, for the health check of the container
+  watchdog   On another machine: send a message when LogBrief is down
+  health     Tell whether serve or watchdog is running well, for the health check of the container
 
 Options:
   -c, --config <file>  Configuration (default: LOGBRIEF_CONFIG or config.yaml)
@@ -77,8 +80,8 @@ async function findTemplates(settings: Settings, loki: Loki, save = true): Promi
   }
 }
 
-/** Shows the web interface and makes the reports, always with the newest settings. */
-async function stayRunning(settings: Settings): Promise<void> {
+/** Aborted when the process is asked to stop, which it then does at once. */
+function stopSignal(): AbortSignal {
   const stop = new AbortController();
   for (const signal of ['SIGTERM', 'SIGINT'] as const)
     process.once(signal, () => {
@@ -86,6 +89,27 @@ async function stayRunning(settings: Settings): Promise<void> {
       stop.abort();
       process.exit(0); // Also in the middle of a run; the next one makes up for it.
     });
+  return stop.signal;
+}
+
+/** Waits for signs of life from the LogBrief on another machine. */
+async function runWatchdog(): Promise<void> {
+  const { token, after, directory, config, secrets } = readWatchdog(process.env);
+  const { language } = config.claude;
+  const { timezone } = config.schedule;
+  const tell = (message: Report) => send({ config, secrets, log }, message);
+  const watch = new Watch({ after, directory, language, timezone, send: tell, log });
+  const server = createSignServer(token, () => watch.sign()).listen(8_080);
+  await once(server, 'listening'); // Fails if the port is taken.
+  log(
+    `LogBrief ${packageJson.version}, watchdog: a message after ${after / 60} minutes of silence`,
+  );
+  await keepWatch(watch, markAlive, stopSignal());
+}
+
+/** Shows the web interface and makes the reports, always with the newest settings. */
+async function stayRunning(settings: Settings): Promise<void> {
+  const stop = stopSignal();
   const runs = new Runs();
   const questions = new Questions();
   let changed = new AbortController();
@@ -108,10 +132,10 @@ async function stayRunning(settings: Settings): Promise<void> {
   // Before anything else, because new templates start the loop below again.
   let searched = (await findTemplates(settings, impatient())) ? now() : -Infinity;
 
-  for (let makeUp = true; !stop.signal.aborted; makeUp = false) {
+  for (let makeUp = true; !stop.aborted; makeUp = false) {
     changed = new AbortController();
     if (web) void updateLogos(settings.config, log);
-    const signal = AbortSignal.any([stop.signal, changed.signal]);
+    const signal = AbortSignal.any([stop, changed.signal]);
     if (settings.problems.length > 0) {
       log(`No reports until this is set in the web interface: ${settings.problems.join('; ')}`);
       await idle(signal);
@@ -131,6 +155,7 @@ async function stayRunning(settings: Settings): Promise<void> {
     const watchAlerts = createAlertWatch(watched);
     await serve({
       config,
+      ...(secrets.watchdog && { sign: createSign(secrets.watchdog.url, log) }),
       runs,
       log,
       signal,
@@ -169,12 +194,16 @@ async function main(): Promise<number> {
   if (
     values.help ||
     positionals.length !== 1 ||
-    !['serve', 'run', 'check', 'health'].includes(command)
+    !['serve', 'run', 'check', 'watchdog', 'health'].includes(command)
   ) {
     (values.help ? console.log : console.error)(usage);
     return values.help ? 0 : 2;
   }
   if (command === 'health') return isAlive() ? 0 : 1;
+  if (command === 'watchdog') {
+    await runWatchdog();
+    return 0;
+  }
 
   const path = values.config ?? process.env.LOGBRIEF_CONFIG ?? 'config.yaml';
   const settings = new Settings(path, process.env);
@@ -183,8 +212,8 @@ async function main(): Promise<number> {
   if (settings.problems.length > 0 && !canWait) throw new ConfigError([...settings.problems]);
   const { changed } = settings;
   const origin = changed.length > 0 && `Set in the web interface: ${changed.join(', ')}`;
-  const strange = unknownTemplates(settings.config);
-  const unknown = strange.length > 0 && `No such template: ${strange.join(', ')}`;
+  const strange = unknownNames(settings.config);
+  const unknown = strange.length > 0 && `No such query or template: ${strange.join(', ')}`;
   if (command === 'check') {
     const { config } = settings;
     console.log(

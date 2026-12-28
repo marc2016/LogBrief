@@ -6,6 +6,7 @@ import { clean } from './clean.ts';
 import { writeWhole } from './compare.ts';
 import type { Config, Secrets } from './config.ts';
 import { type Report, renderText, reportTitle } from './report.ts';
+import { renderShort, shortTitle } from './short.ts';
 import { type Status, texts } from './texts.ts';
 
 const allChannels = ['pushover', 'ntfy', 'email', 'webhook', 'file'] as const;
@@ -59,6 +60,13 @@ export function reportName(report: Pick<Report, 'created' | 'timezone'>): string
   }).format(report.created * 1_000);
   return time.replace(' ', '_').replace(':', '');
 }
+
+/** The name of a file or page for a report, with what kind it is. */
+const fullName = (report: Report) => `${reportName(report)}${report.kind ? `_${report.kind}` : ''}`;
+
+/** The page of a report. Messages between the reports are not kept, but the start page has them. */
+const pageOf = (report: Report) =>
+  report.kind === undefined || report.kind === 'week' ? `/reports/${fullName(report)}` : '/';
 
 /** What a service says is wrong. Pushover gives a list of reasons among other things. */
 function reasonIn(answer: string): string {
@@ -120,20 +128,28 @@ function sender(
   const title = reportTitle(report);
   const text = renderText(report);
   switch (channel) {
-    case 'pushover':
+    case 'pushover': {
+      const { full, link } = config.pushover!;
       // Pushover asks not to repeat what it refused, and blocks those who do.
       return () =>
         post(
           pushoverUrl,
           {
             ...secrets.pushover!,
-            title,
-            message: shorten(text, pushoverLimit, texts[report.language].cut, characters),
+            title: full ? title : shortTitle(report),
+            message: full
+              ? shorten(text, pushoverLimit, texts[report.language].cut, characters)
+              : renderShort(report),
             priority: pushoverPriority[report.status],
+            ...(link && {
+              url: link + pageOf(report),
+              url_title: texts[report.language].short.open,
+            }),
           },
           undefined,
           true,
         );
+    }
     case 'ntfy':
       return () =>
         post(
@@ -180,10 +196,7 @@ function sender(
       return async () =>
         writeWhole(
           // A message may come in the same minute as the daily report.
-          join(
-            config.file!.directory,
-            `${reportName(report)}${report.kind ? `_${report.kind}` : ''}.txt`,
-          ),
+          join(config.file!.directory, `${fullName(report)}.txt`),
           `${title}\n\n${text}`,
         );
   }

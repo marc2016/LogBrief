@@ -48,6 +48,8 @@ type Kind =
   | 'services'
   /** What is used of the queries that LogBrief brings along. */
   | 'templates'
+  /** A choice of the queries that send messages at once. */
+  | 'queries'
   | 'yaml';
 
 export interface Field {
@@ -79,7 +81,14 @@ const channel = (name: string, fields: Field[], secrets: SecretName[]): Group =>
 /** The pages of the settings. What depends on the container is not here. */
 export const sections = {
   delivery: [
-    channel('pushover', [], ['PUSHOVER_TOKEN', 'PUSHOVER_USER']),
+    channel(
+      'pushover',
+      [
+        { path: 'delivery.pushover.link', kind: 'text' },
+        { path: 'delivery.pushover.full', kind: 'switch', fallback: 'false' },
+      ],
+      ['PUSHOVER_TOKEN', 'PUSHOVER_USER'],
+    ),
     channel(
       'ntfy',
       [{ path: 'delivery.ntfy.server', kind: 'text', fallback: 'https://ntfy.sh' }],
@@ -141,11 +150,32 @@ export const sections = {
         { path: 'watch.every', kind: 'duration', pattern: shortPeriod },
         { path: 'watch.silence', kind: 'duration', pattern: shortPeriod },
       ],
+      secrets: ['WATCHDOG_URL'],
+    },
+    {
+      fields: [
+        { path: 'watch.quiet.enabled', kind: 'switch' },
+        { path: 'watch.quiet.from', kind: 'time' },
+        { path: 'watch.quiet.to', kind: 'time' },
+        { path: 'watch.quiet.urgent', kind: 'queries' },
+      ],
       secrets: [],
     },
   ],
   known: [{ fields: [{ path: 'known', kind: 'yaml' }], secrets: [] }],
   services: [{ fields: [{ path: 'services', kind: 'services' }], secrets: [] }],
+  certificates: [
+    {
+      fields: [
+        { path: 'certificates.enabled', kind: 'switch' },
+        { path: 'certificates.days', kind: 'number', range: [1, 90] },
+        { path: 'certificates.detect', kind: 'switch' },
+        { path: 'certificates.connect', kind: 'text' },
+        { path: 'certificates.domains', kind: 'list' },
+      ],
+      secrets: [],
+    },
+  ],
   privacy: [
     {
       fields: [
@@ -264,6 +294,8 @@ function partOf({ document, data }: ReadConfig, path: string): string {
 /** What to keep for the text of a field; null takes the setting out. */
 function valueOf(field: Field, text: string): unknown {
   if (field.kind === 'switch' || field.kind === 'channel') return text === 'true';
+  // Choosing none is not the same as the default.
+  if (field.kind === 'queries') return text.split('\n').filter(Boolean);
   if (text === '') return null;
   if (field.kind === 'services' || field.kind === 'templates') return parse(text) as unknown;
   if (field.kind === 'number') return /^\d+$/.test(text) ? Number(text) : text;
@@ -275,6 +307,9 @@ function valueOf(field: Field, text: string): unknown {
 /** The names in a form for whether a template is used, and what one of its queries is for. */
 export const templateOn = (id: string) => `templates.on.${id}`;
 export const templateUse = (query: string) => `templates.use.${query}`;
+
+/** Tells in a form that a choice was shown, even if nothing is chosen. */
+export const shownMark = ({ path }: Field) => `${path}.shown`;
 
 /** The text of a field in a sent form; undefined if the form does not have it. */
 export function sentText(field: Field, form: URLSearchParams): string | undefined {
@@ -302,6 +337,8 @@ export function sentText(field: Field, form: URLSearchParams): string | undefine
       without_claude: having('report'),
     });
   }
+  if (field.kind === 'queries')
+    return form.has(shownMark(field)) ? form.getAll(field.path).join('\n') : undefined;
   const text = form.get(field.path)?.replaceAll('\r\n', '\n').trim();
   if (field.kind === 'switch' || field.kind === 'channel') return String(text !== undefined);
   if (field.kind === 'networks' && text === 'list')

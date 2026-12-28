@@ -1,0 +1,4 @@
+- [x] 1.1 Keeping corrections and counting them, with tests
+- [x] 1.2 Corrections for the next rating, without private values, with tests
+- [x] 2.1 Links, form and list in the web interface, with tests
+- [x] 2.2 README
