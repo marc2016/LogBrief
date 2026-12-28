@@ -204,6 +204,7 @@ async function readSection(
     window: { start: days[week]!.start, end: days.at(-1)!.end },
     total: sum(shown.slice(week).map(({ count }) => count ?? 0)),
     known: 0,
+    ...(query.steps && { steps: query.steps }),
     counts: query.count.map((_, index) => risingValues(config, query, index, results)),
     week: { ...develop(totals(true), totals(false)), days: shown },
   };

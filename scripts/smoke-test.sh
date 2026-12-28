@@ -4,7 +4,7 @@ set -euo pipefail
 image="$1"
 work="$(mktemp -d)"
 name="logbrief-smoke-$$"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+trap 'docker rm -f "$name" "$name-watchdog" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 chmod 755 "$work"
 cat > "$work/config.yaml" <<'YAML'
 source: { url: 'http://127.0.0.1:59999' }
@@ -51,6 +51,15 @@ sleep 3
 docker exec "$name" logbrief health
 docker logs "$name" | grep 'Next run'
 docker exec "$name" node -e "fetch('http://127.0.0.1:8080/').then(async (r) => process.exit(r.ok && (await r.text()).includes('LogBrief') ? 0 : 1))"
+echo "- keeps watch"
+watchdog=(--read-only --tmpfs /tmp --cap-drop ALL -e WATCHDOG_TOKEN=0123456789abcdef
+  -e WEBHOOK_URL=http://127.0.0.1:59999)
+docker run -d --name "$name-watchdog" "${watchdog[@]}" "$image" watchdog >/dev/null
+sleep 3
+docker exec "$name-watchdog" logbrief health
+docker exec "$name-watchdog" node -e "Promise.all(['0123456789abcdef', 'x'].map((path) =>
+  fetch('http://127.0.0.1:8080/' + path).then(({ status }) => status))).then(([right, wrong]) =>
+  process.exit(right === 204 && wrong === 404 ? 0 : 1))"
 echo "- gets Claude Code"
 timeout 300 sh -c "until docker logs '$name' | grep 'Claude Code .* is ready'; do sleep 2; done"
 docker exec -e HOME=/tmp "$name" sh -c '/data/claude-code/*/claude --version'

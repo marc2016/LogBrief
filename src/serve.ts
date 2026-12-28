@@ -93,6 +93,11 @@ export interface ServeOptions {
   runWeek?: (now: number) => Promise<RunResult>;
   /** Called every `watch.every` seconds between the runs. */
   check?: (now: number) => Promise<void>;
+  /**
+   * Gives a sign of life every few minutes. It is not called during a run, nor after a report
+   * that was due and did not arrive, until one does.
+   */
+  sign?: () => void;
   /** Where others ask for runs outside the schedule. */
   runs?: Runs;
   /** False when it goes on with new settings: a new time of day is no missed run. */
@@ -104,16 +109,20 @@ export interface ServeOptions {
   wait?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
 }
 
+const signEvery = 5 * 60;
 const retryAfter = 15 * 60;
 const retries = 3;
 
 const pause = (milliseconds: number, signal: AbortSignal): Promise<void> =>
   sleep(milliseconds, undefined, { signal }).catch(() => {});
 
+/** Tells the health check that the process is still going round. */
+export const markAlive = () => writeFileSync(aliveFile, '');
+
 /** Stays healthy without making reports, until the signal comes. */
 export async function idle(signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
-    writeFileSync(aliveFile, '');
+    markAlive();
     await pause(30_000, signal);
   }
 }
@@ -124,6 +133,8 @@ interface Turn {
   next: (after: number) => number;
   due: number;
   failed: number;
+  /** Whether its last report did not arrive. */
+  missing?: boolean;
 }
 
 export async function serve(options: ServeOptions): Promise<void> {
@@ -159,10 +170,15 @@ export async function serve(options: ServeOptions): Promise<void> {
   }
 
   const every = check && config.watch.every;
+  let nextSign = -Infinity;
   let nextCheck = every === undefined ? Infinity : clock();
 
   while (!signal.aborted) {
-    writeFileSync(aliveFile, '');
+    markAlive();
+    if (options.sign && nextSign <= clock() && turns.every(({ missing }) => !missing)) {
+      nextSign = clock() + signEvery;
+      options.sign();
+    }
     if (every !== undefined && nextCheck <= clock()) {
       nextCheck = clock() + every;
       try {
@@ -183,6 +199,7 @@ export async function serve(options: ServeOptions): Promise<void> {
     const turn = onlyAsked ? daily : turns.find(({ due }) => due <= clock())!;
     const { arrived, report } = await runs.make(clock(), turn.run);
     log(`Run finished: ${report.status}`);
+    if (arrived || !onlyAsked) turn.missing = !arrived;
     // The schedule stays, but a report that arrived makes a pending repetition needless.
     if (onlyAsked && !(arrived && turn.failed > 0)) {
       if (!arrived) log('Nothing could be sent');

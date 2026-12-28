@@ -6,7 +6,7 @@ import { writeWhole } from './compare.ts';
 import type { Correction } from './corrections.ts';
 import { reportName } from './delivery.ts';
 import type { Question } from './questions.ts';
-import type { Outage, Report, ReportSection } from './report.ts';
+import type { Notable, Outage, Report, ReportSection } from './report.ts';
 
 const reportFile = /^(\d{4}-\d{2}-\d{2}_\d{4}(?:_week)?)\.json$/;
 
@@ -49,6 +49,12 @@ export function loadAlerts(directory: string): AlertState {
 export function saveAlerts(directory: string, state: AlertState): void {
   writeWhole(alertsPath(directory), JSON.stringify(state));
 }
+
+/** The bursts of the quiet hours that nobody has been told yet, for the daily report. */
+export const heldBursts = (directory: string, lastRun: number): Notable[] =>
+  loadAlerts(directory).alerts.flatMap(({ time, held, ...one }) =>
+    held && one.within !== undefined && time > lastRun ? [one] : [],
+  );
 
 /** Whether the report with this name is a weekly one, which may be as old as a daily one. */
 export const isWeekly = (name: string) => name.endsWith('_week');

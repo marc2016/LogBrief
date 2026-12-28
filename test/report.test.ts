@@ -213,7 +213,12 @@ test('the text that is sent has no links from logs', () => {
     ['dpt', 'dst'],
     [['https://evil.example/login', 'www.evil.example'], 5],
   );
-  const text = renderText(finishReport(draft([link, today[1]!]), fine as never));
+  const report = finishReport(draft([link, today[1]!]), fine as never);
+  report.problems = ['http://loki:3100 does not answer'];
+  report.certificates = [{ domains: ['www.evil.example'], failure: 'see https://evil.example' }];
+  report.alerts[0]!.steps = { guide: 'ipfire-device', target: 'https://evil.example/device' };
+  const text = renderText(report);
+  for (const path of ['/login', '/device', '\n', ' does not']) assert.ok(text.includes(path));
   assert.match(text, /hxxps:\/\/evil\.example\/login/);
   assert.match(text, /www\[\.\]evil\.example/);
   assert.doesNotMatch(text, /https?:\/\/|www\./);

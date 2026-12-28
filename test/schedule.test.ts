@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lastRun, nextRun } from '../src/schedule.ts';
+import { isBetween, lastRun, nextRun } from '../src/schedule.ts';
 
 const at = (iso: string) => Date.parse(iso) / 1_000;
 const next = (iso: string, time = '07:00', zone = 'Europe/Berlin') =>
@@ -37,4 +37,16 @@ test('the last run that was due', () => {
     lastRun(at('2026-01-10T06:00:00Z'), '07:00', 'Europe/Berlin'),
     at('2026-01-10T06:00:00Z'),
   );
+});
+
+test('hours over midnight, by the local clock', () => {
+  const isNight = (iso: string, from = '22:00', to = '07:00') =>
+    isBetween(at(iso), from, to, 'Europe/Berlin');
+  assert.equal(isNight('2026-01-10T20:59:00Z'), false);
+  assert.equal(isNight('2026-01-10T21:00:00Z'), true);
+  assert.equal(isNight('2026-01-11T05:59:00Z'), true);
+  assert.equal(isNight('2026-01-11T06:00:00Z'), false);
+  assert.equal(isNight('2026-07-11T05:00:00Z'), false, 'in summer');
+  assert.equal(isNight('2026-01-10T12:00:00Z', '12:00', '14:00'), true);
+  assert.equal(isNight('2026-01-10T13:00:00Z', '12:00', '14:00'), false);
 });

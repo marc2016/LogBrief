@@ -9,11 +9,13 @@ source:
   # be higher than max_query_series in loki.yaml.
   max_series: 20000
 
+# steps: the instructions that the report shows for what stands out, see the README.
 queries:
   # What gets in from the outside. IPFire logs a forwarded connection twice, as DNAT and as
   # FORWARDFW, so only FORWARDFW counts.
   - name: forwards
     title: Weiterleitungen von außen
+    steps: ipfire-forward
     logql: '{job="ipfire"} |= "FORWARDFW" |~ "IN=(red0|ppp0) "'
     parse:
       regex:
@@ -33,6 +35,7 @@ queries:
   # Access from the outside to the firewall itself, for example to its VPN.
   - name: firewall-access
     title: Zugriffe von außen auf die Firewall
+    steps: ipfire-access
     logql: '{job="ipfire"} |= "INPUTFW" |~ "IN=(red0|ppp0) "'
     parse:
       regex:
@@ -63,6 +66,7 @@ queries:
   # Own devices that wanted to do something they may not. New ones are worth a look.
   - name: blocked-inside
     title: Von innen geblockt
+    steps: ipfire-blocked-device
     logql: '{job="ipfire"} |~ "DROP|REJECT|BLKLST" |~ "IN=(green0|blue0|orange0) "'
     parse:
       regex:
@@ -76,10 +80,33 @@ queries:
       - by: [dst]
         new: ignore
 
+  # What own devices contact on the internet. IPFire logs that only with a firewall rule for it, see
+  # the README. The daily report then tells when a device contacts a country that is new for it, or
+  # the same server at a fixed interval.
+  - name: outgoing
+    title: Verbindungen ins Internet
+    logql: '{job="ipfire"} |= "FORWARDFW" |~ "IN=(green0|blue0|orange0) OUT=(red0|ppp0) " !~ "PROTO=UDP .*DPT=123 "'
+    parse:
+      regex:
+        - ' SRC=(?P<src>\S+)'
+        - ' DST=(?P<dst>\S+)'
+        - ' PROTO=(?P<proto>\S+)'
+        - ' DPT=(?P<dpt>\d+)'
+    outgoing: { device: src, server: dst, service: [proto, dpt] }
+    claude: false # whom devices talk to is nobody's business
+    count:
+      - by: [src]
+        title: Gerät
+        new: ignore
+      - by: [proto, dpt]
+        title: Dienst
+        new: ignore
+
   # Alerts of the intrusion prevention system (Firewall → Intrusion Prevention), which IPFire
   # sends since Core Update 198. The same line says whether it only detected or also dropped.
   - name: ips
     title: Angriffserkennung
+    steps: ipfire-ips
     logql: '{job="ipfire"} |= "suricata-reporter[" |= "[Classification: " !~ `\} (10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:|fe80:)\S* -> `'
     parse:
       regex:
@@ -96,6 +123,7 @@ queries:
   # The same for own devices. They rarely stand out, and if they do, one may be infected.
   - name: ips-inside
     title: Auffällige eigene Geräte
+    steps: ipfire-ips-device
     logql: '{job="ipfire"} |= "suricata-reporter[" |= "[Classification: " |~ `\} (10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd][0-9a-f]{2}:|fe80:)\S* -> `'
     parse:
       regex:
@@ -113,6 +141,7 @@ queries:
   # hardware address was not there before; name and address may change.
   - name: devices
     title: Geräte im Netz
+    steps: ipfire-device
     logql: '{job="ipfire"} |~ `^[^(]*dhcpd(\[\d+\])?: DHCPACK on `'
     parse:
       regex:

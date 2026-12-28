@@ -39,6 +39,8 @@ It works with any logs in Loki. For the firewall IPFire there is a complete exam
   complains about
 - [`examples/home-assistant/`](examples/home-assistant/): refused logins, banned addresses and
   errors
+- [`watchdog/`](watchdog/): a message when LogBrief itself is down, from another
+  machine
 - [`examples/generic/`](examples/generic/): a start for other logs
 
 ## How it works
@@ -54,6 +56,9 @@ If Loki is empty or cannot be reached, you get a message about that. With `watch
 within the day: LogBrief then checks every few minutes whether logs still arrive, and tells you
 when they stop and when they are back. If Claude fails, the
 report comes without a rating.
+
+That LogBrief itself or its machine is down, it cannot tell. For that there is a
+[watchdog](watchdog/) for another machine, such as a Raspberry Pi.
 
 What is new in a count set to `new: alert`, such as a port that can be reached from the outside
 for the first time, does not wait for the next morning: the same checks send it at once. Claude
@@ -120,7 +125,8 @@ For one of the examples, take its `config.example.yaml` as `config.yaml`.
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
 2. If you want the report sent to you, choose how under `delivery` in `config.yaml`. For
    Pushover, [create an application](https://pushover.net/apps/build), put its token into `.env`
-   as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. For ntfy, think of a topic that
+   as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. It gets a short version; for a link
+   to the full report, set `link` to the address of the web interface. For ntfy, think of a topic that
    cannot be guessed, put it there as `NTFY_TOPIC` and subscribe to it in the ntfy app. Without
    any, the reports are only in the web interface.
 3. Adapt `config.yaml`: the address of Loki, and queries for logs without a template. Inside the container,
@@ -141,25 +147,26 @@ report at once.
 
 [`config.example.yaml`](config.example.yaml) explains every setting. In short:
 
-| Section       | What it sets                                                                          |
-| ------------- | ------------------------------------------------------------------------------------- |
-| `source`      | Address of Loki, and lines that must always exist (`heartbeat`)                       |
-| `templates`   | Which of the queries that LogBrief brings along are used (`detect`, `off`)            |
-| `queries`     | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count       |
-| `field_names` | What the fields are called in the report                                              |
-| `schedule`    | Time, period and time zone, and the day of the weekly report (`weekly`)               |
-| `watch`       | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)         |
-| `compare`     | For how many days something counts as seen                                            |
-| `known`       | Devices and addresses that are not reported                                           |
-| `services`    | The service behind a domain, where it is not recognised                               |
-| `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list  |
-| `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
-| `blocklist`   | Marking addresses that are known for attacks (`enabled`)                              |
-| `own`         | Finding and marking your own public address (`detect`), further ones (`addresses`)    |
-| `claude`      | Model, language of the report (`de`, `en`), hints about your network, question limit  |
-| `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                       |
-| `web`         | The web interface                                                                     |
-| `storage`     | Where reports are kept and for how long                                               |
+| Section        | What it sets                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| `source`       | Address of Loki, and lines that must always exist (`heartbeat`)                                      |
+| `templates`    | Which of the queries that LogBrief brings along are used (`detect`, `off`)                           |
+| `queries`      | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count                      |
+| `field_names`  | What the fields are called in the report                                                             |
+| `schedule`     | Time, period and time zone, and the day of the weekly report (`weekly`)                              |
+| `watch`        | Checks during the day: how often, `alerts`, missing logs (`silence`), `quiet` hours                  |
+| `compare`      | For how many days something counts as seen                                                           |
+| `known`        | Devices and addresses that are not reported                                                          |
+| `services`     | The service behind a domain, where it is not recognised                                              |
+| `privacy`      | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list                 |
+| `origin`       | Country and provider next to public addresses (`enabled`), also for Claude (`claude`)                |
+| `blocklist`    | Marking addresses that are known for attacks (`enabled`)                                             |
+| `own`          | Finding and marking your own public address (`detect`), further ones (`addresses`)                   |
+| `certificates` | Warning before certificates expire (`days`), which ones (`detect`, `domains`), the proxy (`connect`) |
+| `claude`       | Model, language of the report (`de`, `en`), hints about your network, question limit                 |
+| `delivery`     | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                                      |
+| `web`          | The web interface                                                                                    |
+| `storage`      | Where reports are kept and for how long                                                              |
 
 `new: alert` on a count is what puts new values at the very top and sends them
 within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
@@ -171,9 +178,31 @@ the numbers, not by Claude.
 same values, such as the same address, come within that time. It needs no earlier report. What goes
 on is sent again after a day. `watch.alerts: false` turns that off as well.
 
+`watch.quiet` keeps the night quiet. From 22:00 to 07:00, in the time zone of `schedule`, only what
+the queries named under `urgent` find is sent at once. By default these are the ones of IPFire for
+new openings to the outside and for your own devices that behave like infected ones. Everything
+else is in the daily report. If that does not come within an hour after the quiet hours, one
+message has it instead. When logs stop arriving, the message always comes at once, because LogBrief
+would then not notice anything urgent either. `enabled: false` turns the quiet hours off.
+
 `private: [user]` on a query keeps the values of these fields from Claude, which gets placeholders
 such as `NAME-1`. It then applies to fields of that name in all queries. The finished report has the
 values.
+
+`steps` on a query names instructions that the report shows for what stands out: where to look in the
+web interface of IPFire, and which rule to check or change. LogBrief changes nothing there itself.
+The IPFire example has them already. For what is new, they name the address and port; Claude can add
+them to a finding, but not change their text. The menus are called as in IPFire, in the language of
+the report.
+
+| `steps`                 | For queries about                         | Fields it can name           |
+| ----------------------- | ----------------------------------------- | ---------------------------- |
+| `ipfire-forward`        | Port forwardings                          | `dst`, `dpt`, `proto`        |
+| `ipfire-access`         | Access to the firewall itself             | `dpt`, `proto`               |
+| `ipfire-blocked-device` | Own devices that were blocked             | `src`, `dst`, `dpt`, `proto` |
+| `ipfire-ips`            | Alerts of the intrusion prevention system | `signature`                  |
+| `ipfire-ips-device`     | Such alerts about own devices             | `src`, `signature`           |
+| `ipfire-device`         | Devices that got an address               | `device`, `ip`, `mac`        |
 
 Secrets are in `.env`, never in `config.yaml`; [`.env.example`](.env.example) lists them. Both
 can also be set in the web interface.
@@ -234,6 +263,32 @@ says so.
 - Claude is told that a placeholder stands for a listed address, but not the address.
 - `blocklist.enabled: false` turns it off.
 
+### Conspicuous devices
+
+LogBrief can learn whom each of your devices talks to, and put into the daily report at the top:
+
+- a device that contacts a **country that is new for it**, and
+- a device that begins to call the same server **at a fixed interval**, as a camera that calls home
+  does, or malicious software.
+
+That needs outgoing connections in the logs. The example for [IPFire](examples/ipfire#outgoing-connections)
+has the query, but IPFire only logs them once you add a firewall rule for it. For other logs, say
+what the fields mean:
+
+```yaml
+queries:
+  - name: outgoing
+    # ...
+    outgoing: { device: src, server: dst, service: [proto, dpt] }
+```
+
+A device is learned for a week first. The fixed intervals it has by then are listed once as existing;
+many are harmless, since smart devices stay in touch with the servers of their maker. Computers and
+phones contact new countries all the time, so after three days with new ones, a device is left alone
+for up to a month. An interval is at least 20 calls over three hours; software that varies it on
+purpose is not found. The country is an estimate, and it needs `origin.enabled`. What was learned is
+in `/data/devices.json`.
+
 ### Your own address
 
 Devices at home that open a service by its public name turn up in the logs with the public address
@@ -249,6 +304,27 @@ its time. The addresses are kept in `/data/own-addresses.json`.
 - Only IPv4 is found. With IPv6 each device has its own address, so enter your network under
   `own.addresses`, for example `2001:db8:1::/56`.
 - `own.detect: false` turns the question off. Addresses under `own.addresses` are still marked.
+
+### Certificates
+
+Each daily report names the certificates of your web services that expire within 14 days
+(`certificates.days`) or have expired. They are usually renewed 30 days before, so a warning means
+that this failed. Nothing has to be set for services behind the
+[Nginx Proxy Manager](examples/nginx-proxy-manager/): LogBrief takes the domains from its logs, and
+with a query of your own from the field that `connections` names as `to`. The page "Certificates" of
+the settings lists what was checked and until when it is valid.
+
+- LogBrief only makes a TLS handshake on port 443, once per report, and sends no request.
+- Visitors can put any name into the logs. For names from there, LogBrief therefore connects only to
+  your [own public address](#your-own-address) and to internal ones. What has no certificate there is
+  not reported, only shown on that page.
+- If your router does not let devices at home reach the public address, enter that of the proxy under
+  `certificates.connect`. LogBrief must be able to reach it on port 443.
+- Add other services under `certificates.domains`, with a port if it is not 443. If one of them cannot
+  be checked, the report says so.
+- Certificates with a short lifetime are reported once less than a third of it is left.
+- Claude does not get these warnings.
+- `certificates.enabled: false` turns it off.
 
 ## Web interface
 
@@ -417,7 +493,9 @@ files and applies at once.
   if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
-  Pushover, too, gets the report as readable text.
+  Pushover gets only the status, how many things there are, and a link, but no addresses, names or
+  texts by Claude. The link has the address under `link`. With `full: true`, Pushover gets the
+  report as readable text.
 - CI builds the image anew every week, for the updates of its base. They reach you with
   `docker compose pull` and `docker compose up -d`.
 - The container runs without root, with a read-only file system. Loki is only read.

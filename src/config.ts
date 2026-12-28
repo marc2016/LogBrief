@@ -5,6 +5,7 @@ import { type Document, LineCounter, parseDocument } from 'yaml';
 import { z } from 'zod';
 import { examples } from './examples.ts';
 import { weekdays } from './schedule.ts';
+import { guides } from './steps.ts';
 
 export class ConfigError extends Error {
   readonly problems: string[];
@@ -64,6 +65,19 @@ const serviceName = text.pipe(z.string().max(60));
 const network = z
   .string()
   .refine(isNetwork, 'must be an IP address or a network such as 192.168.0.0/16');
+/** A host with an optional port, such as cloud.example.org or 192.168.1.5:8006. */
+const host = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^[a-z0-9_]([a-z0-9_.-]{0,251}[a-z0-9])?(:\d{1,5})?$/,
+    'must be a domain or an address, perhaps with a port, such as cloud.example.org',
+  )
+  .refine((value) => {
+    const port = value.split(':')[1];
+    return port === undefined || (Number(port) >= 1 && Number(port) <= 65_535);
+  }, 'must have a port from 1 to 65535');
 const period = z
   .string()
   .regex(/^[1-9]\d{0,3}[hd]$/, 'must be a number of hours or days such as 24h or 7d')
@@ -73,6 +87,10 @@ const minutes = z
   .string()
   .regex(/^[1-9]\d{0,3}[mh]$/, 'must be a number of minutes or hours such as 5m or 1h')
   .transform((value) => Number.parseInt(value, 10) * (value.endsWith('h') ? 3_600 : 60));
+
+const timeOfDay = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time in quotes such as "07:00"');
 
 /** Many lines with the same values within a short time. */
 const burst = z.strictObject({
@@ -100,6 +118,14 @@ const connections = z.strictObject({
   kind: z.enum(['reached', 'refused', 'blocked']),
 });
 
+/** Which fields of outgoing connections say what, to find conspicuous devices. */
+const outgoing = z.strictObject({
+  device: field,
+  server: field,
+  /** What tells the services of a server apart, such as protocol and port. */
+  service: z.array(field).default([]),
+});
+
 const query = z.strictObject({
   name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, 'must be lower case letters, digits, - and _'),
   title: text.optional(),
@@ -122,6 +148,9 @@ const query = z.strictObject({
   // Whether Claude gets the numbers of this query.
   claude: z.boolean().default(true),
   connections: z.union([connections, z.literal(false)]).optional(),
+  outgoing: outgoing.optional(),
+  // The instructions that the report shows with it, see src/steps.ts.
+  steps: z.enum(guides).optional(),
 });
 
 const matchValue = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1));
@@ -158,10 +187,7 @@ const schema = z
     field_names: z.record(field, text).default({}),
     schedule: z
       .strictObject({
-        time: z
-          .string()
-          .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be a time in quotes such as "07:00"')
-          .default('07:00'),
+        time: timeOfDay.default('07:00'),
         period: period.default(86_400),
         timezone: z
           .string()
@@ -181,6 +207,16 @@ const schema = z
         alerts: z.boolean().default(true),
         // For how long the heartbeat may have no lines. Without it, that is not checked.
         silence: minutes.optional(),
+        // When only what is urgent is sent at once. The rest waits for the daily report.
+        quiet: z
+          .strictObject({
+            enabled: z.boolean().default(true),
+            from: timeOfDay.default('22:00'),
+            to: timeOfDay.default('07:00'),
+            // Names of queries, here those for new ways in and for own devices that may be infected.
+            urgent: z.array(text).default(['forwards', 'firewall-access', 'ips-inside']),
+          })
+          .prefault({}),
       })
       .prefault({}),
     compare: z.strictObject({ remember_days: z.int().min(0).max(365).default(0) }).prefault({}),
@@ -248,6 +284,19 @@ const schema = z
         addresses: z.array(network).default([]),
       })
       .prefault({}),
+    // Warns of certificates of the own web services that expire soon.
+    certificates: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        // Whether the domains in the logs of the reverse proxy are checked.
+        detect: z.boolean().default(true),
+        // Further ones.
+        domains: z.array(host).default([]),
+        // The reverse proxy, if the domains are not to be reached by their public address.
+        connect: host.optional(),
+        days: z.int().min(1).max(90).default(14),
+      })
+      .prefault({}),
     claude: z
       .strictObject({
         enabled: z.boolean().default(true),
@@ -265,7 +314,17 @@ const schema = z
     // Every way is optional. A section with only comments in it counts as empty.
     delivery: z
       .strictObject({
-        pushover: z.strictObject({}).optional(),
+        pushover: z
+          .strictObject({
+            // The whole report instead of only the status, how many things there are and the link.
+            full: z.boolean().default(false),
+            // Where the phone finds the web interface. LogBrief cannot know that by itself.
+            link: webAddress('http://192.168.1.10:8080')
+              .max(400)
+              .transform((url) => url.replace(/\/+$/, ''))
+              .optional(),
+          })
+          .optional(),
         ntfy: z.strictObject({ server: httpUrl.default('https://ntfy.sh') }).optional(),
         email: z
           .strictObject({
@@ -298,6 +357,8 @@ const schema = z
       if (config.watch.silence < 2 * config.watch.every)
         problem(['watch', 'silence'], 'must be at least twice as long as watch.every');
     }
+    if (config.watch.quiet.from === config.watch.quiet.to)
+      problem(['watch', 'quiet', 'to'], 'must be another time than watch.quiet.from');
     if (config.queries.length === 0 && !config.templates.detect)
       problem(['queries'], 'is missing, and templates.detect is off');
     const names = new Set<string>();
@@ -334,6 +395,15 @@ const schema = z
           problem(['queries', q, 'count', c, 'by'], `counts "${grouping}" twice`);
         groupings.add(grouping);
       });
+      if (entry.outgoing) {
+        const { device, server, service } = entry.outgoing;
+        const used = [device, server, ...service];
+        for (const name of used)
+          if (!fields.includes(name))
+            problem(['queries', q, 'outgoing'], `"${name}" is no field of this query`);
+        if (new Set(used).size < used.length)
+          problem(['queries', q, 'outgoing'], 'names a field twice');
+      }
       if (entry.connections) {
         const { from, to, kind } = entry.connections;
         for (const [key, name] of Object.entries({ from, to }))
@@ -372,6 +442,7 @@ export type Query = z.output<typeof query> & {
 export type Config = Omit<Checked, 'queries'> & { queries: Query[] };
 export type Count = Query['count'][number];
 export type Connections = z.output<typeof connections>;
+export type Outgoing = z.output<typeof outgoing>;
 
 /** How a field of a query is called in the report. */
 export const fieldName = (config: Config, query: Query | undefined, field: string): string =>
@@ -527,6 +598,8 @@ export interface Secrets {
   smtp: { username: string; password: string } | undefined;
   webhook: { url: string; token?: string | undefined } | undefined;
   web?: { password: string } | undefined;
+  /** Where signs of life go, see src/watchdog.ts. */
+  watchdog?: { url: string } | undefined;
 }
 
 /** Every environment variable that LogBrief takes a secret from. */
@@ -541,6 +614,7 @@ export const secretNames = [
   'SMTP_PASSWORD',
   'WEBHOOK_URL',
   'WEBHOOK_TOKEN',
+  'WATCHDOG_URL',
   'LOKI_TOKEN',
   'LOKI_USERNAME',
   'LOKI_PASSWORD',
@@ -628,8 +702,14 @@ export function findSecrets(
     else webhook = { url, token: get('WEBHOOK_TOKEN') };
   }
 
+  let watchdog: Secrets['watchdog'];
+  const url = get('WATCHDOG_URL');
+  if (url && /^https?:\/\//.test(url) && URL.canParse(url) && !new URL(url).username)
+    watchdog = { url };
+  else if (url) problems.push('WATCHDOG_URL must be a web address without user name and password');
+
   const password = config.web ? get('WEB_PASSWORD') : undefined;
 
   const web = password ? { password } : undefined;
-  return { secrets: { claude, loki, pushover, ntfy, smtp, webhook, web }, problems };
+  return { secrets: { claude, loki, pushover, ntfy, smtp, webhook, web, watchdog }, problems };
 }

@@ -194,12 +194,16 @@ export function withTemplates(read: ReadConfig, state: TemplateState): Config {
   };
 }
 
-/** What is named under templates, but does not exist. */
-export function unknownTemplates({ templates: set }: Config): string[] {
+/** What is named under templates or as urgent, but does not exist. */
+export function unknownNames({ templates: set, watch, queries }: Config): string[] {
   const names = new Set(
     templates().flatMap(({ id, config }) => [id, ...config.queries.map(({ name }) => name)]),
   );
-  return [...set.off, ...set.without_claude].filter((name) => !names.has(name));
+  const own = new Set(queries.map(({ name }) => name));
+  return [
+    ...[...set.off, ...set.without_claude].filter((name) => !names.has(name)),
+    ...watch.quiet.urgent.filter((name) => !names.has(name) && !own.has(name)),
+  ];
 }
 
 const inLanguage = (text: string, language: Language): string =>
@@ -258,6 +262,7 @@ export const english: Readonly<Record<string, string>> = {
   Regel: 'Rule',
   Status: 'Status',
   Stufe: 'Level',
+  'Verbindungen ins Internet': 'Connections to the internet',
   'Verbindungen über Streams': 'Connections through streams',
   Von: 'From',
   'Von außen geblockt': 'Blocked from the outside',

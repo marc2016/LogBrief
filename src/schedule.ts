@@ -48,6 +48,10 @@ export function lastRun(at: number, time: string, timezone: string): number {
   return runs(at, time, timezone).findLast((run) => run <= at)!;
 }
 
+/** Whether a moment is in the hours from one time of day to another one, also over midnight. */
+export const isBetween = (at: number, from: string, to: string, timezone: string): boolean =>
+  nextRun(at, to, timezone) < nextRun(at, from, timezone);
+
 export const weekdays = [
   'sunday',
   'monday',

@@ -119,7 +119,7 @@ test('a way of delivery can be switched on, off and on again', () => {
   };
   settings.save('delivery', form({ ...email, 'delivery.pushover': 'true', ...pushover }));
   assert.deepEqual(settings.config.delivery, {
-    pushover: {},
+    pushover: { full: false },
     email: {
       host: 'smtp.example.org',
       port: 465,
@@ -142,6 +142,22 @@ test('a way of delivery from the file can be switched off', () => {
   assert.deepEqual(settings.config.delivery, {});
   settings.save('delivery', form({ 'delivery.pushover': 'true' }));
   assert.deepEqual(settings.changed, []);
+});
+
+test('the link in messages by Pushover can be set and taken out', () => {
+  const { path } = files('delivery: { pushover: {} }\n');
+  const settings = new Settings(path, { ...defaults, ...pushover });
+  const on = { 'delivery.pushover': 'true' };
+  const link = 'delivery.pushover.link';
+  settings.save('delivery', form({ ...on, [link]: 'http://192.168.1.10:8080/' }));
+  assert.deepEqual(settings.changed, [link]);
+  assert.equal(settings.config.delivery.pushover!.link, 'http://192.168.1.10:8080');
+  assert.throws(
+    () => settings.save('delivery', form({ ...on, [link]: 'javascript:alert(1)' })),
+    /delivery.pushover.link/,
+  );
+  settings.save('delivery', form({ ...on, [link]: '' }));
+  assert.deepEqual(settings.config.delivery.pushover, { full: false });
 });
 
 test('queries keep their comments, and known devices can be added', () => {
@@ -263,6 +279,42 @@ test('a saved setting shows on the pages at once', async (context) => {
   assert.match((await get('/settings/schedule')).body, /value="07:00"/);
 });
 
+test('what is urgent is chosen from the queries that send something at once', async (context) => {
+  const more = 'watch: { quiet: { urgent: [forwards, later] } }';
+  const { settings, get, post } = await open(context, defaults, more);
+  const query = (name: string, count: string) =>
+    `- { name: ${name}, title: ${name}s, logql: '{job="${name}"}', labels: [src], count: [${count}] }`;
+  const queries = [
+    query('forwards', '{ by: [src], new: alert }'),
+    query('devices', '{ by: [src], new: alert }'),
+    query('blocked', '{ by: [src] }'),
+  ].join('\n');
+  settings.save('queries', form({ queries }));
+  const { body } = await get('/settings/watch');
+  assert.match(body, /value="forwards"[^>]* checked[^]*forwardss/);
+  assert.doesNotMatch(body, /value="devices"[^>]* checked/);
+  assert.doesNotMatch(body, /value="blocked"/, 'sends nothing at once');
+  const fields: [string, string][] = [
+    ['watch.alerts', 'true'],
+    ['watch.quiet.enabled', 'true'],
+    ['watch.quiet.from', '23:00'],
+    ['watch.quiet.urgent.shown', 'true'],
+  ];
+  const urgent = (name: string): [string, string] => ['watch.quiet.urgent', name];
+  assert.equal(
+    (await post('/settings/watch', [...fields, urgent('later'), urgent('devices')])).status,
+    303,
+  );
+  assert.deepEqual(settings.config.watch.quiet, {
+    enabled: true,
+    from: '23:00',
+    to: '07:00',
+    urgent: ['later', 'devices'],
+  });
+  await post('/settings/watch', fields);
+  assert.deepEqual(settings.config.watch.quiet.urgent, [], 'none is not the default');
+});
+
 test('services that were seen can be set, and an empty one is recognised again', async (context) => {
   const { settings, get, post } = await open(context);
   const window = { start: 0, end: 86_400 };
@@ -366,12 +418,12 @@ test('a way of delivery is saved and tested with one button', async (context) =>
     {
       token: pushover.PUSHOVER_TOKEN,
       user: pushover.PUSHOVER_USER,
-      title: 'LogBrief: Testnachricht',
-      message: 'Der Versand funktioniert\n\nHier kommen die Berichte von LogBrief an.\n',
+      title: '🟢 LogBrief: Testnachricht',
+      message: 'Der Versand funktioniert\n',
       priority: 0,
     },
   ]);
-  assert.deepEqual(settings.config.delivery.pushover, {});
+  assert.deepEqual(settings.config.delivery.pushover, { full: false });
 
   const refused = await post(path, on);
   assert.equal(refused.status, 200);

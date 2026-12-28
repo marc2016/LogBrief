@@ -32,6 +32,7 @@ import { askedLately, longestQuestion, type Questions } from './questions.ts';
 import {
   changeOf,
   type Day,
+  certificateText,
   describeWeek,
   type Development,
   formatters,
@@ -48,6 +49,7 @@ import type { Runs } from './serve.ts';
 import { logoPicture, mayBeService, servicesIn } from './services.ts';
 import type { Settings } from './settings.ts';
 import { createSettingsPages } from './settings-page.ts';
+import { stepTexts } from './steps.ts';
 import {
   type EarlierTotal,
   earlierTotals,
@@ -234,16 +236,21 @@ export function createHandler(options: WebOptions): RequestListener {
   }
 
   /** Whether an entry of a report is known by now, and the link to mark it. */
-  function markOf(queryName: string | undefined, entry: ReportEntry, from: string) {
+  function markOf(
+    queryName: string | undefined,
+    entry: ReportEntry & Pick<Notable, 'added'>,
+    from: string,
+  ) {
     const query = config.queries.find(({ name }) => name === queryName);
-    const values = query && fieldsOf(config, query, entry.fields);
+    const inLines = entry.fields.filter(([name]) => !entry.added?.includes(name));
+    const values = query && fieldsOf(config, query, inLines);
     return query && values ? knownPages.mark({ query, values, from }) : undefined;
   }
 
   /** @param from the place of the table, to come back to after marking something in it */
   function countTable(
     findOrigin: FindOrigin,
-    entries: (ReportEntry & { query?: string | undefined })[],
+    entries: (ReportEntry & Pick<Notable, 'query' | 'added'>)[],
     from: string,
   ): Html {
     const names = namesOf(entries);
@@ -286,6 +293,11 @@ export function createHandler(options: WebOptions): RequestListener {
     );
   }
 
+  const stepList = (steps: readonly string[]) =>
+    html`<ol class="mt-2 grid list-decimal gap-2 pl-5">
+      ${steps.map((step) => html`<li class="wrap-anywhere">${step}</li>`)}
+    </ol>`;
+
   function notable(
     heading: string,
     kind: ui.Kind,
@@ -299,11 +311,23 @@ export function createHandler(options: WebOptions): RequestListener {
       const entries = list
         .filter((one) => titleOf(one) === title)
         .map((one) => ({ ...one, isNew: false }));
+      const steps = stepTexts(
+        language,
+        entries.flatMap((one) => one.steps ?? []),
+      );
       const name = html`<span class="flex items-center gap-3"
         >${ui.medal(kind)}<span>${title}</span></span
       >`;
       return ui.card(
-        html`${ui.cardHeader(name, note)}${ui.cardContent(countTable(findOrigin, entries, from))}`,
+        html`${ui.cardHeader(name, note)}${ui.cardContent(countTable(findOrigin, entries, from))}${
+          steps.length > 0 &&
+          ui.cardContent(
+            html`<div class="mx-2 rounded-lg bg-muted px-4 py-3 text-sm">
+              <h3 class="font-medium">${t.steps}</h3>
+              ${stepList(steps)}
+            </div>`,
+          )
+        }`,
         kind === 'attention' ? 'border-amber-500/50' : '',
       );
     });
@@ -577,6 +601,18 @@ export function createHandler(options: WebOptions): RequestListener {
     `)}
     ${notable(t.isNew, 'attention', report.alerts, findOrigin, path)}
     ${
+      report.certificates?.length &&
+      ui.alert(
+        'attention',
+        t.certificates.title,
+        html`<ul class="grid list-disc gap-1 pl-4">
+          ${report.certificates.map(
+            (one) => html`<li class="wrap-anywhere">${certificateText(one, report)}</li>`,
+          )}
+        </ul>`,
+      )
+    }
+    ${
       report.problems.length > 0 &&
       ui.alert(
         'attention',
@@ -611,6 +647,13 @@ export function createHandler(options: WebOptions): RequestListener {
                           html`<p class="mt-2 flex gap-2 rounded-lg bg-muted px-3 py-2 font-medium">
                             ${ui.icon('arrow-right', 'mt-0.5 size-4')}<span>${finding.action}</span>
                           </p>`
+                        }
+                        ${
+                          finding.steps &&
+                          html`<details class="mt-1">
+                            <summary class="cursor-pointer font-medium">${t.steps}</summary>
+                            ${stepList(stepTexts(language, [{ guide: finding.steps }]))}
+                          </details>`
                         }
                         ${correctionPages.mark(report, i)}
                       </div>
