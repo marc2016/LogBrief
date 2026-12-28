@@ -120,7 +120,8 @@ For one of the examples, take its `config.example.yaml` as `config.yaml`.
    `.env` as `CLAUDE_CODE_OAUTH_TOKEN`. Or put an API key there as `ANTHROPIC_API_KEY`.
 2. If you want the report sent to you, choose how under `delivery` in `config.yaml`. For
    Pushover, [create an application](https://pushover.net/apps/build), put its token into `.env`
-   as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. For ntfy, think of a topic that
+   as `PUSHOVER_TOKEN` and your user key as `PUSHOVER_USER`. It gets a short version; for a link
+   to the full report, set `link` to the address of the web interface. For ntfy, think of a topic that
    cannot be guessed, put it there as `NTFY_TOPIC` and subscribe to it in the ntfy app. Without
    any, the reports are only in the web interface.
 3. Adapt `config.yaml`: the address of Loki, and queries for logs without a template. Inside the container,
@@ -394,7 +395,9 @@ files and applies at once.
   if you count by them.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
-  Pushover, too, gets the report as readable text.
+  Pushover gets only the status, how many things there are, and a link, but no addresses, names or
+  texts by Claude. The link has the address under `link`. With `full: true`, Pushover gets the
+  report as readable text.
 - The container runs without root, with a read-only file system. Loki is only read.
 
 - **Only the map has scripts**, all other pages forbid them. The map runs only files of LogBrief,

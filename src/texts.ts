@@ -68,6 +68,15 @@ const en = {
   ownAddress: 'own address',
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
+  /** For messages that name no addresses. */
+  short: {
+    findings: (count: string) => `Things to look at: ${count}`,
+    gotThrough: (count: string) => `Got through from a blocklist: ${count}`,
+    problems: (count: string) => `Problems of this run: ${count}`,
+    rising: (count: string) => `Queries with rising numbers: ${count}`,
+    details: 'The web interface has the details.',
+    open: 'Open in LogBrief',
+  },
   week: {
     name: 'weekly report',
     rising: (titles: string[]) => `More of: ${titles.join(', ')}`,
@@ -305,6 +314,11 @@ const en = {
     >,
     /** The name of each setting and credential, and how it has to look. */
     fields: {
+      'delivery.pushover.link': [
+        'Address of this web interface',
+        'For the link in the message, such as http://192.168.1.10:8080. Empty: no link',
+      ],
+      'delivery.pushover.full': ['Send the whole report, with addresses and names'],
       'delivery.ntfy.server': ['Server'],
       'delivery.email.host': ['Mail server', 'Such as smtp.example.org'],
       'delivery.email.port': ['Port'],
@@ -461,6 +475,14 @@ const de: Texts = {
   ownAddress: 'eigene Adresse',
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
+  short: {
+    findings: (count) => `Punkte zum Ansehen: ${count}`,
+    gotThrough: (count) => `Von einer Angreiferliste durchgekommen: ${count}`,
+    problems: (count) => `Probleme bei diesem Lauf: ${count}`,
+    rising: (count) => `Abfragen mit steigenden Zahlen: ${count}`,
+    details: 'Die Einzelheiten stehen in der Web-Oberfläche.',
+    open: 'In LogBrief öffnen',
+  },
   week: {
     name: 'Wochenbericht',
     rising: (titles) => `Mehr geworden: ${titles.join(', ')}`,
@@ -698,6 +720,11 @@ const de: Texts = {
     },
     channels: { pushover: 'Pushover', ntfy: 'ntfy', email: 'E-Mail', webhook: 'Webhook' },
     fields: {
+      'delivery.pushover.link': [
+        'Adresse dieser Web-Oberfläche',
+        'Für den Link in der Nachricht, zum Beispiel http://192.168.1.10:8080. Leer: kein Link',
+      ],
+      'delivery.pushover.full': ['Den ganzen Bericht schicken, mit Adressen und Namen'],
       'delivery.ntfy.server': ['Server'],
       'delivery.email.host': ['Mailserver', 'Zum Beispiel smtp.example.org'],
       'delivery.email.port': ['Port'],

@@ -265,7 +265,17 @@ const schema = z
     // Every way is optional. A section with only comments in it counts as empty.
     delivery: z
       .strictObject({
-        pushover: z.strictObject({}).optional(),
+        pushover: z
+          .strictObject({
+            // The whole report instead of only the status, how many things there are and the link.
+            full: z.boolean().default(false),
+            // Where the phone finds the web interface. LogBrief cannot know that by itself.
+            link: webAddress('http://192.168.1.10:8080')
+              .max(400)
+              .transform((url) => url.replace(/\/+$/, ''))
+              .optional(),
+          })
+          .optional(),
         ntfy: z.strictObject({ server: httpUrl.default('https://ntfy.sh') }).optional(),
         email: z
           .strictObject({

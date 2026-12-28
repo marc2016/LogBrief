@@ -119,7 +119,7 @@ test('a way of delivery can be switched on, off and on again', () => {
   };
   settings.save('delivery', form({ ...email, 'delivery.pushover': 'true', ...pushover }));
   assert.deepEqual(settings.config.delivery, {
-    pushover: {},
+    pushover: { full: false },
     email: {
       host: 'smtp.example.org',
       port: 465,
@@ -142,6 +142,22 @@ test('a way of delivery from the file can be switched off', () => {
   assert.deepEqual(settings.config.delivery, {});
   settings.save('delivery', form({ 'delivery.pushover': 'true' }));
   assert.deepEqual(settings.changed, []);
+});
+
+test('the link in messages by Pushover can be set and taken out', () => {
+  const { path } = files('delivery: { pushover: {} }\n');
+  const settings = new Settings(path, { ...defaults, ...pushover });
+  const on = { 'delivery.pushover': 'true' };
+  const link = 'delivery.pushover.link';
+  settings.save('delivery', form({ ...on, [link]: 'http://192.168.1.10:8080/' }));
+  assert.deepEqual(settings.changed, [link]);
+  assert.equal(settings.config.delivery.pushover!.link, 'http://192.168.1.10:8080');
+  assert.throws(
+    () => settings.save('delivery', form({ ...on, [link]: 'javascript:alert(1)' })),
+    /delivery.pushover.link/,
+  );
+  settings.save('delivery', form({ ...on, [link]: '' }));
+  assert.deepEqual(settings.config.delivery.pushover, { full: false });
 });
 
 test('queries keep their comments, and known devices can be added', () => {
@@ -366,12 +382,12 @@ test('a way of delivery is saved and tested with one button', async (context) =>
     {
       token: pushover.PUSHOVER_TOKEN,
       user: pushover.PUSHOVER_USER,
-      title: 'LogBrief: Testnachricht',
-      message: 'Der Versand funktioniert\n\nHier kommen die Berichte von LogBrief an.\n',
+      title: '🟢 LogBrief: Testnachricht',
+      message: 'Der Versand funktioniert\n',
       priority: 0,
     },
   ]);
-  assert.deepEqual(settings.config.delivery.pushover, {});
+  assert.deepEqual(settings.config.delivery.pushover, { full: false });
 
   const refused = await post(path, on);
   assert.equal(refused.status, 200);

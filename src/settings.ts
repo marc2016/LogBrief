@@ -79,7 +79,14 @@ const channel = (name: string, fields: Field[], secrets: SecretName[]): Group =>
 /** The pages of the settings. What depends on the container is not here. */
 export const sections = {
   delivery: [
-    channel('pushover', [], ['PUSHOVER_TOKEN', 'PUSHOVER_USER']),
+    channel(
+      'pushover',
+      [
+        { path: 'delivery.pushover.link', kind: 'text' },
+        { path: 'delivery.pushover.full', kind: 'switch', fallback: 'false' },
+      ],
+      ['PUSHOVER_TOKEN', 'PUSHOVER_USER'],
+    ),
     channel(
       'ntfy',
       [{ path: 'delivery.ntfy.server', kind: 'text', fallback: 'https://ntfy.sh' }],

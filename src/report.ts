@@ -335,13 +335,17 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
 const order: Status[] = ['ok', 'unrated', 'attention', 'critical', 'failed'];
 const worse = (a: Status, b: Status) => (order.indexOf(a) >= order.indexOf(b) ? a : b);
 
-/** Names what rises in a weekly report. */
-function weekHeadline({ sections, language }: Draft): string {
-  const rising = sections.filter(
+/** What rises in a weekly report. */
+export const risingOf = ({ sections }: Pick<Draft, 'sections'>): ReportSection[] =>
+  sections.filter(
     ({ week, counts }) =>
       week?.trend === 'more' || week?.steady === 'up' || counts.some((one) => one.different > 0),
   );
-  const t = texts[language].week;
+
+/** Names what rises in a weekly report. */
+function weekHeadline(draft: Draft): string {
+  const rising = risingOf(draft);
+  const t = texts[draft.language].week;
   return rising.length > 0 ? t.rising(rising.map(({ title }) => title)) : t.noTrends;
 }
 
