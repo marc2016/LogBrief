@@ -74,6 +74,7 @@ const en = {
   short: {
     findings: (count: string) => `Things to look at: ${count}`,
     gotThrough: (count: string) => `Got through from a blocklist: ${count}`,
+    certificates: (count: string) => `Certificates to look at: ${count}`,
     problems: (count: string) => `Problems of this run: ${count}`,
     rising: (count: string) => `Queries with rising numbers: ${count}`,
     details: 'The web interface has the details.',
@@ -558,6 +559,7 @@ const de: Texts = {
   short: {
     findings: (count) => `Punkte zum Ansehen: ${count}`,
     gotThrough: (count) => `Von einer Angreiferliste durchgekommen: ${count}`,
+    certificates: (count) => `Zertifikate zum Ansehen: ${count}`,
     problems: (count) => `Probleme bei diesem Lauf: ${count}`,
     rising: (count) => `Abfragen mit steigenden Zahlen: ${count}`,
     details: 'Die Einzelheiten stehen in der Web-Oberfläche.',
