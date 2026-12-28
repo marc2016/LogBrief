@@ -158,14 +158,28 @@ test('what is new and what to do is shown', async (context) => {
     reports: [
       report({
         status: 'attention',
-        alerts: [{ title: 'Freigabe', fields: [['Port', '22']], count: 1, isNew: true }],
+        alerts: [
+          {
+            title: 'Freigabe',
+            fields: [['Port', '22']],
+            count: 1,
+            isNew: true,
+            steps: { guide: 'ipfire-forward', target: `Port ${evil}` },
+          },
+        ],
         problems: ['Etwas fehlt'],
         rating: {
           status: 'attention',
           headline: 'x',
           summary: 'x',
           findings: [
-            { severity: 'warning', title: 'SSH offen', detail: 'd', action: 'Prüfe Port 22' },
+            {
+              severity: 'warning',
+              title: 'SSH offen',
+              detail: 'd',
+              action: 'Prüfe Port 22',
+              steps: 'ipfire-ips',
+            },
           ],
         },
       }),
@@ -178,8 +192,11 @@ test('what is new and what to do is shown', async (context) => {
     'SSH offen',
     'Prüfe Port 22',
     'Etwas fehlt',
+    'suche die Regel zu Port &lt;script&gt;',
+    'Protokolldateien → IPS-Protokolldateien und suche die Meldung.',
   ])
     assert.ok(body.includes(text), text);
+  assert.ok(!body.includes(evil));
 });
 
 test('older reports can be looked up, other files cannot', async (context) => {

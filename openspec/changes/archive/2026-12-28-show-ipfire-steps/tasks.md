@@ -1,0 +1,4 @@
+- [x] 1.1 The instructions in German and English, and `steps` for queries, with tests
+- [x] 1.2 Show them in reports and messages, and let Claude choose them, with tests
+- [x] 1.3 Show them in the web interface
+- [x] 1.4 The IPFire example, README and example configuration

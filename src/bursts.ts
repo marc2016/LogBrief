@@ -6,7 +6,7 @@ import { keyOf } from './compare.ts';
 import type { Config, Count, Query } from './config.ts';
 import { knownFilter } from './known.ts';
 import type { LokiGroups } from './loki.ts';
-import { countTitle, fieldsOf, type Notable } from './report.ts';
+import { countTitle, fieldsOf, type Notable, stepsOf } from './report.ts';
 import { messageOf } from './run.ts';
 import { filteredLines } from './summary.ts';
 
@@ -74,6 +74,7 @@ export async function checkBursts(options: {
         .sort((a, b) => b.count - a.count);
       for (const entry of entries) {
         quiet[keyOf({ by }, entry.values)] = now;
+        const steps = stepsOf(query, by, entry.values);
         bursts.push({
           query: query.name,
           title: `${query.title ?? query.name}: ${countTitle(config, query, count)}`,
@@ -81,6 +82,7 @@ export async function checkBursts(options: {
           count: entry.count,
           isNew: false,
           within: burst.within,
+          ...(steps && { steps }),
         });
       }
       values[by.join(',')] = quiet;
