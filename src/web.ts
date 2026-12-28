@@ -30,6 +30,7 @@ import { askedLately, longestQuestion, type Questions } from './questions.ts';
 import {
   changeOf,
   type Day,
+  certificateText,
   describeWeek,
   type Development,
   formatters,
@@ -570,6 +571,18 @@ export function createHandler(options: WebOptions): RequestListener {
       )}
     `)}
     ${notable(t.isNew, 'attention', report.alerts, findOrigin, path)}
+    ${
+      report.certificates?.length &&
+      ui.alert(
+        'attention',
+        t.certificates.title,
+        html`<ul class="grid list-disc gap-1 pl-4">
+          ${report.certificates.map(
+            (one) => html`<li class="wrap-anywhere">${certificateText(one, report)}</li>`,
+          )}
+        </ul>`,
+      )
+    }
     ${
       report.problems.length > 0 &&
       ui.alert(

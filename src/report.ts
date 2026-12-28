@@ -1,5 +1,6 @@
 // Puts the report together. What is new and what failed is decided here and comes first;
 // Claude's rating cannot remove it or make it look harmless.
+import type { CertificateWarning } from './certificates.ts';
 import type { Rating } from './claude.ts';
 import type { ComparedQuery } from './compare.ts';
 import { type Config, fieldName, type Query, queryFields } from './config.ts';
@@ -91,6 +92,8 @@ export interface Report {
   baseline: Notable[];
   /** What reached a service from an address on the blocklist. Missing in older reports. */
   gotThrough?: Notable[] | undefined;
+  /** Certificates that expire soon or could not be read. Missing in older reports. */
+  certificates?: CertificateWarning[] | undefined;
   problems: string[];
   rating?: Rating | undefined;
   sections: ReportSection[];
@@ -345,6 +348,32 @@ function weekHeadline({ sections, language }: Draft): string {
   return rising.length > 0 ? t.rising(rising.map(({ title }) => title)) : t.noTrends;
 }
 
+function certificateHeadline(warnings: CertificateWarning[], { language, created }: Draft): string {
+  const t = texts[language].certificates;
+  const expiring = warnings.flatMap(({ expires }) => expires ?? []);
+  if (expiring.length === 0) return t.unreadableHeadline;
+  return expiring.some((time) => time <= created)
+    ? t.expiredHeadline
+    : t.expiringHeadline(expiring.length);
+}
+
+const shownDomains = 5;
+
+/** A warning in words, such as: cloud.example.org: expires on 09/01, in 12 days. */
+export function certificateText(
+  { domains, expires, failure = '' }: CertificateWarning,
+  report: Pick<Report, 'language' | 'timezone' | 'created'>,
+): string {
+  const t = texts[report.language];
+  const { date, number } = formatters(report);
+  const names = domains.slice(0, shownDomains).join(', ');
+  const rest = domains.length - shownDomains;
+  const who = rest > 0 ? `${names} ${t.more(number(rest))}` : names;
+  if (expires === undefined) return `${who}: ${t.certificates.unreadable(failure)}`;
+  const left = Math.floor((expires - report.created) / 86_400);
+  return `${who}: ${expires <= report.created ? t.certificates.expired(date(expires)) : t.certificates.expires(date(expires), left)}`;
+}
+
 /** Adds the rating, or the reason why there is none. */
 export function finishReport(
   draft: Draft,
@@ -361,10 +390,14 @@ export function finishReport(
     report.status = rating.status;
     report.headline = rating.headline;
   }
+  const calm = !rating || 'failed' in rating || rating.status === 'ok';
+  if (report.certificates?.length) {
+    report.status = worse(report.status, 'attention');
+    if (calm) report.headline = certificateHeadline(report.certificates, draft);
+  }
   if (report.alerts.length > 0) {
     report.status = worse(report.status, 'attention');
-    if (!rating || 'failed' in rating || rating.status === 'ok')
-      report.headline = t.newHeadline(report.alerts.length);
+    if (calm) report.headline = t.newHeadline(report.alerts.length);
   }
   if (report.problems.length > 0) report.status = worse(report.status, 'attention');
   return report;
@@ -573,6 +606,13 @@ export function renderText(report: Report): string {
 
   const blocks: string[] = [...notable(t.isNew.toUpperCase(), '!', report.alerts), report.headline];
   if (report.note) blocks.push(report.note);
+  if (report.certificates?.length)
+    blocks.push(
+      [
+        `${t.certificates.title}:`,
+        ...report.certificates.map((one) => `- ${certificateText(one, report)}`),
+      ].join('\n'),
+    );
   if (report.problems.length > 0)
     blocks.push([`${t.problems}:`, ...report.problems.map((problem) => `- ${problem}`)].join('\n'));
   if (report.rating) {

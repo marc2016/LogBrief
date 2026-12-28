@@ -64,6 +64,19 @@ const serviceName = text.pipe(z.string().max(60));
 const network = z
   .string()
   .refine(isNetwork, 'must be an IP address or a network such as 192.168.0.0/16');
+/** A host with an optional port, such as cloud.example.org or 192.168.1.5:8006. */
+const host = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^[a-z0-9_]([a-z0-9_.-]{0,251}[a-z0-9])?(:\d{1,5})?$/,
+    'must be a domain or an address, perhaps with a port, such as cloud.example.org',
+  )
+  .refine((value) => {
+    const port = value.split(':')[1];
+    return port === undefined || (Number(port) >= 1 && Number(port) <= 65_535);
+  }, 'must have a port from 1 to 65535');
 const period = z
   .string()
   .regex(/^[1-9]\d{0,3}[hd]$/, 'must be a number of hours or days such as 24h or 7d')
@@ -246,6 +259,19 @@ const schema = z
         detect: z.boolean().default(true),
         // Further ones, such as the own IPv6 network.
         addresses: z.array(network).default([]),
+      })
+      .prefault({}),
+    // Warns of certificates of the own web services that expire soon.
+    certificates: z
+      .strictObject({
+        enabled: z.boolean().default(true),
+        // Whether the domains in the logs of the reverse proxy are checked.
+        detect: z.boolean().default(true),
+        // Further ones.
+        domains: z.array(host).default([]),
+        // The reverse proxy, if the domains are not to be reached by their public address.
+        connect: host.optional(),
+        days: z.int().min(1).max(90).default(14),
       })
       .prefault({}),
     claude: z
