@@ -81,7 +81,14 @@ const channel = (name: string, fields: Field[], secrets: SecretName[]): Group =>
 /** The pages of the settings. What depends on the container is not here. */
 export const sections = {
   delivery: [
-    channel('pushover', [], ['PUSHOVER_TOKEN', 'PUSHOVER_USER']),
+    channel(
+      'pushover',
+      [
+        { path: 'delivery.pushover.link', kind: 'text' },
+        { path: 'delivery.pushover.full', kind: 'switch', fallback: 'false' },
+      ],
+      ['PUSHOVER_TOKEN', 'PUSHOVER_USER'],
+    ),
     channel(
       'ntfy',
       [{ path: 'delivery.ntfy.server', kind: 'text', fallback: 'https://ntfy.sh' }],
@@ -157,6 +164,18 @@ export const sections = {
   ],
   known: [{ fields: [{ path: 'known', kind: 'yaml' }], secrets: [] }],
   services: [{ fields: [{ path: 'services', kind: 'services' }], secrets: [] }],
+  certificates: [
+    {
+      fields: [
+        { path: 'certificates.enabled', kind: 'switch' },
+        { path: 'certificates.days', kind: 'number', range: [1, 90] },
+        { path: 'certificates.detect', kind: 'switch' },
+        { path: 'certificates.connect', kind: 'text' },
+        { path: 'certificates.domains', kind: 'list' },
+      ],
+      secrets: [],
+    },
+  ],
   privacy: [
     {
       fields: [

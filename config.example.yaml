@@ -125,6 +125,14 @@ own:
   detect: true
   # addresses: [2001:db8:1::/56] # further ones, such as your IPv6 network
 
+# Warns in the daily report before certificates of your web services expire. LogBrief finds the
+# services in the logs of the reverse proxy.
+certificates:
+  enabled: true
+  days: 14
+  # connect: 192.168.1.5     # the proxy, if your domains cannot be reached from the home network
+  # domains: [mail.example.org, '192.168.1.5:8006'] # further ones
+
 claude:
   model: sonnet
   language: de # de or en, for the whole report
@@ -134,7 +142,9 @@ claude:
 
 # Any number of ways, all optional. Without one, the reports are only in the web interface.
 delivery:
-  # pushover: {}             # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  # pushover:                # PUSHOVER_TOKEN and PUSHOVER_USER in .env
+  #   link: http://192.168.1.10:8080 # where your phone finds the web interface
+  #   full: false            # true: the whole report, with addresses and names
   # ntfy:                    # NTFY_TOPIC and perhaps NTFY_TOKEN in .env
   #   server: https://ntfy.sh
   # email:                   # perhaps SMTP_USERNAME and SMTP_PASSWORD in .env
