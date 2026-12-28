@@ -171,6 +171,41 @@ const en = {
     remove: 'Remove',
     changed: 'The list has changed in the meantime. This is how it is now.',
   },
+  corrections: {
+    name: 'Ratings by Claude',
+    title: 'Rating is wrong',
+    short: 'Is wrong',
+    change: 'Change',
+    description:
+      'Your correction counts in the statistics, and Claude gets it with the next ratings.',
+    said: 'Claude said',
+    what: 'What is wrong?',
+    choices: {
+      strict: 'Too serious: this is harmless',
+      harmless: 'Too harmless: this is more serious, or something was missed',
+      wrong: 'Not true',
+    },
+    verdicts: { strict: 'too serious', harmless: 'too harmless', wrong: 'not true' },
+    note: 'What is right? (optional)',
+    noteExample: 'This is the backup of my NAS, every night at three.',
+    noteHint:
+      'Claude reads this text. LogBrief replaces IP addresses and private values in it as set ' +
+      'under privacy, but not other names.',
+    save: 'Save',
+    remove: 'Is right after all',
+    chooseOne: 'Choose what is wrong.',
+    gone: 'This rating does not exist any more.',
+    of: (wrong: string, all: string) => `${wrong} of ${all}`,
+    share: (percent: number) => `${percent}%`,
+    reports: 'reports in which you marked something as wrong',
+    countNote:
+      'Counts all kept reports with a rating. What you do not mark counts as right, so the real ' +
+      'share may be higher.',
+    none: 'You have not marked anything yet. Below each rating in a report there is a link for that.',
+    needsPassword: 'To mark ratings, LogBrief needs a password (WEB_PASSWORD).',
+    yours: 'Your corrections',
+    sent: 'Claude gets the newest 30 with each rating. They stay when their report is removed.',
+  },
   map: {
     name: 'Map',
     title: 'Who connects from where to which service?',
@@ -574,6 +609,41 @@ const de: Texts = {
     gone: 'Hier ist nichts, das sich markieren lässt.',
     remove: 'Entfernen',
     changed: 'Die Liste hat sich inzwischen geändert. So sieht sie jetzt aus.',
+  },
+  corrections: {
+    name: 'Claudes Einschätzungen',
+    title: 'Einschätzung stimmt nicht',
+    short: 'Stimmt nicht',
+    change: 'Ändern',
+    description:
+      'Deine Korrektur zählt in der Statistik, und Claude bekommt sie bei den nächsten Einschätzungen mit.',
+    said: 'Claude schrieb',
+    what: 'Was stimmt nicht?',
+    choices: {
+      strict: 'Zu streng: Das ist harmlos',
+      harmless: 'Zu harmlos: Das ist ernster, oder es fehlt etwas',
+      wrong: 'Inhaltlich falsch',
+    },
+    verdicts: { strict: 'zu streng', harmless: 'zu harmlos', wrong: 'inhaltlich falsch' },
+    note: 'Was stimmt stattdessen? (freiwillig)',
+    noteExample: 'Das ist die Sicherung meines NAS, jede Nacht um drei.',
+    noteHint:
+      'Claude liest diesen Text. IP-Adressen und private Werte ersetzt LogBrief darin so, wie es ' +
+      'unter Datenschutz eingestellt ist, andere Namen aber nicht.',
+    save: 'Speichern',
+    remove: 'Stimmt doch',
+    chooseOne: 'Wähle aus, was nicht stimmt.',
+    gone: 'Diese Einschätzung gibt es nicht mehr.',
+    of: (wrong, all) => `${wrong} von ${all}`,
+    share: (percent) => `${percent} %`,
+    reports: 'Berichte, in denen du etwas beanstandet hast',
+    countNote:
+      'Gezählt werden alle aufbewahrten Berichte mit Einschätzung. Was du nicht markierst, gilt als ' +
+      'richtig. Der wahre Anteil kann also höher sein.',
+    none: 'Du hast noch nichts markiert. Unter jeder Einschätzung im Bericht gibt es dafür einen Link.',
+    needsPassword: 'Zum Markieren braucht LogBrief ein Passwort (WEB_PASSWORD).',
+    yours: 'Deine Korrekturen',
+    sent: 'Claude bekommt bei jeder Einschätzung die neuesten 30 mit. Sie bleiben, auch wenn der Bericht gelöscht ist.',
   },
   map: {
     name: 'Karte',

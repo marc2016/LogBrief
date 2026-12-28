@@ -4,6 +4,7 @@ import { claudeCode } from './claude-code.ts';
 import { ClaudeError, type Rating, rate } from './claude.ts';
 import { compare, emptyState, loadState, nextWindow, remember, saveState } from './compare.ts';
 import type { Config, Secrets } from './config.ts';
+import { correctionsForClaude } from './corrections.ts';
 import { type Delivered, deliver } from './delivery.ts';
 import { knownFilter } from './known.ts';
 import type { Loki, LokiSeries } from './loki.ts';
@@ -121,12 +122,15 @@ export async function rateAndFinish(
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      rating = await rate(summaryForClaude(visibleForClaude(draft, config), config), {
+      const { corrections, names } = correctionsForClaude(draft, config);
+      const claude = {
         config: config.claude,
         secret: secrets.claude,
-        privacy: createPrivacy(config.privacy),
+        privacy: createPrivacy(config.privacy, names),
         command: options.claudeCommand ?? (await claudeCode(config.storage.directory, log)),
-      });
+      };
+      const summary = summaryForClaude(visibleForClaude(draft, config), config);
+      rating = await rate(summary, claude, corrections);
     } catch (error) {
       if (!(error instanceof ClaudeError)) throw error;
       log(`Claude: ${error.message}`);
