@@ -24,7 +24,7 @@ import {
   summaryForClaude,
   visibleForClaude,
 } from './report.ts';
-import { loadOutage, removeOldReports, saveReport, statePath } from './storage.ts';
+import { heldBursts, loadOutage, removeOldReports, saveReport, statePath } from './storage.ts';
 import { countLines, countOverTime, filteredLines, type QueryResult, runQuery } from './summary.ts';
 import { texts } from './texts.ts';
 
@@ -211,6 +211,9 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const findOrigin = await readyOrigins(options, start);
   const draft = draftReport(config, now, { start, end: now }, compared, failures, findOrigin);
   draft.problems.unshift(...problems);
+  // Unlike new values, the numbers above do not show them.
+  const lastRun = Math.max(0, ...Object.values(state.queries).map(({ end }) => end));
+  draft.alerts.unshift(...heldBursts(config.storage.directory, lastRun));
   draft.certificates = await checkCertificates(options, domainsIn(config, results));
   const done = await rateAndFinish(options, draft, findOrigin);
   // What nobody has been told yet must count as new again in the next run.

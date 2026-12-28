@@ -279,6 +279,42 @@ test('a saved setting shows on the pages at once', async (context) => {
   assert.match((await get('/settings/schedule')).body, /value="07:00"/);
 });
 
+test('what is urgent is chosen from the queries that send something at once', async (context) => {
+  const more = 'watch: { quiet: { urgent: [forwards, later] } }';
+  const { settings, get, post } = await open(context, defaults, more);
+  const query = (name: string, count: string) =>
+    `- { name: ${name}, title: ${name}s, logql: '{job="${name}"}', labels: [src], count: [${count}] }`;
+  const queries = [
+    query('forwards', '{ by: [src], new: alert }'),
+    query('devices', '{ by: [src], new: alert }'),
+    query('blocked', '{ by: [src] }'),
+  ].join('\n');
+  settings.save('queries', form({ queries }));
+  const { body } = await get('/settings/watch');
+  assert.match(body, /value="forwards"[^>]* checked[^]*forwardss/);
+  assert.doesNotMatch(body, /value="devices"[^>]* checked/);
+  assert.doesNotMatch(body, /value="blocked"/, 'sends nothing at once');
+  const fields: [string, string][] = [
+    ['watch.alerts', 'true'],
+    ['watch.quiet.enabled', 'true'],
+    ['watch.quiet.from', '23:00'],
+    ['watch.quiet.urgent.shown', 'true'],
+  ];
+  const urgent = (name: string): [string, string] => ['watch.quiet.urgent', name];
+  assert.equal(
+    (await post('/settings/watch', [...fields, urgent('later'), urgent('devices')])).status,
+    303,
+  );
+  assert.deepEqual(settings.config.watch.quiet, {
+    enabled: true,
+    from: '23:00',
+    to: '07:00',
+    urgent: ['later', 'devices'],
+  });
+  await post('/settings/watch', fields);
+  assert.deepEqual(settings.config.watch.quiet.urgent, [], 'none is not the default');
+});
+
 test('services that were seen can be set, and an empty one is recognised again', async (context) => {
   const { settings, get, post } = await open(context);
   const window = { start: 0, end: 86_400 };

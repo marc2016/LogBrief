@@ -23,6 +23,7 @@ import {
   type SectionName,
   sectionNames,
   sentText,
+  shownMark,
   type Settings,
   templateOn,
   templateUse,
@@ -383,11 +384,40 @@ export function createSettingsPages(
     </div>`;
   }
 
+  /** The queries that send something at once, each with a box to tick. */
+  function urgentView(field: Field, text: string, problems: string[]): Html {
+    const chosen = text.split('\n').filter(Boolean);
+    const [label = '', hint = ''] = t.fields[field.path] ?? [];
+    const sending = config.queries.filter(({ count }) =>
+      count.some((one) => one.new === 'alert' || one.burst),
+    );
+    const others = chosen.filter((name) => !sending.some((query) => query.name === name));
+    return html`<fieldset class="grid gap-2 text-sm">
+      <legend class="mb-2 leading-none font-medium">${label}</legend>
+      <input type="hidden" name="${shownMark(field)}" value="true" />
+      ${others.map((name) => html`<input type="hidden" name="${field.path}" value="${name}" />`)}
+      ${sending.map(
+        ({ name, title }) =>
+          html`<label class="flex min-h-8 items-center gap-3"
+            ><input
+              type="checkbox"
+              name="${field.path}"
+              value="${name}"
+              class="size-4 shrink-0 accent-primary"
+              ${chosen.includes(name) && html` checked`}
+            /><span class="min-w-0 wrap-anywhere">${title ?? name}</span></label
+          >`,
+      )}
+      ${problems.map((one) => note(one, true))} ${note(sending.length > 0 ? hint : t.nothingUrgent)}
+    </fieldset>`;
+  }
+
   function fieldView(field: Field, refused: Refused | undefined): Html {
     const text = (refused?.form && sentText(field, refused.form)) ?? settings.text(field);
     const problems = problemsOf(field.path, refused);
     if (field.kind === 'services') return servicesView(field, text, problems);
     if (field.kind === 'templates') return templatesView(text, problems);
+    if (field.kind === 'queries') return urgentView(field, text, problems);
     const [label = field.path, hint] = t.fields[field.path] ?? [];
     if (field.kind === 'switch')
       return html`<label class="flex items-center justify-between gap-4 text-sm font-medium"

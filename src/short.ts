@@ -18,9 +18,11 @@ export const shortTitle = (report: Report) => `${light[report.status]} ${reportT
 export function renderShort(report: Report): string {
   const t = texts[report.language];
   const { number } = formatters(report);
-  const { alerts, gotThrough = [], problems, rating, kind, status } = report;
+  const { alerts, certificates = [], gotThrough = [], problems, rating, kind, status } = report;
+  const expiring = certificates.length > 0 && t.short.certificates(number(certificates.length));
   // Without values and rating, the headline is one of the fixed texts.
-  if (status === 'failed' || kind === 'logs' || kind === 'test') return `${report.headline}\n`;
+  if (status === 'failed' || kind === 'logs' || kind === 'test')
+    return `${[report.headline, expiring].filter(Boolean).join('\n')}\n`;
 
   const piled = alerts.filter(({ within }) => within !== undefined).length;
   const fresh = alerts.length - piled;
@@ -31,6 +33,7 @@ export function renderShort(report: Report): string {
     fresh > 0 && t.newHeadline(fresh),
     rising > 0 && t.short.rising(number(rising)),
     gotThrough.length > 0 && t.short.gotThrough(number(gotThrough.length)),
+    expiring,
     findings > 0 && t.short.findings(number(findings)),
     problems.length > 0 && t.short.problems(number(problems.length)),
   ].filter((line) => typeof line === 'string');
