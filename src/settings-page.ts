@@ -14,7 +14,9 @@ import { type Html, html } from './html.ts';
 import { fetchLogo, hasLogo, type LogoError, logoAddresses } from './logos.ts';
 import { testMessage } from './report.ts';
 import { catalog, mayBeService, servicesIn } from './services.ts';
+import { shortestPassword } from './access.ts';
 import {
+  enterAgain,
   type Field,
   type Group,
   groupsOf,
@@ -407,7 +409,11 @@ export function createSettingsPages(
     const problems = (refused?.problems ?? []).filter((one) => one.split(/\W+/).includes(name));
     const wrong = problems.some((one) => one.startsWith(`${name} is missing`))
       ? t.missing
-      : t.wrong;
+      : problems.some((one) => one.startsWith(`${name} ${enterAgain}`))
+        ? t.again
+        : name === 'WEB_PASSWORD'
+          ? t.tooShort(shortestPassword)
+          : t.wrong;
     return html`<div class="grid gap-2">
       <label class="grid gap-2 text-sm leading-none font-medium"
         >${label}<input

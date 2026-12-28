@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -127,7 +127,12 @@ web: {}
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return async (path: string, init?: RequestInit) => {
     const response = await fetch(address + path, init);
-    return { status: response.status, headers: response.headers, body: await response.text() };
+    return {
+      status: response.status,
+      headers: response.headers,
+      url: response.url,
+      body: await response.text(),
+    };
   };
 }
 
@@ -237,6 +242,40 @@ test('with a password nothing is shown without it', async (context) => {
     assert.ok(!body.includes('ruhig'));
   }
   assert.equal((await get('/', login('anyone:pass:wörd'))).status, 200);
+});
+
+test('passwords cannot be tried without end', async (context) => {
+  const get = await open(context, { password: 'pass:wörd', reports: [report()] });
+  const enter = (password: string) =>
+    get('/', {
+      headers: { authorization: `Basic ${Buffer.from(`:${password}`).toString('base64')}` },
+    });
+  assert.equal((await get('/')).status, 401, 'none does not count');
+  for (let i = 0; i < 10; i++) assert.equal((await enter(`wrong ${i}`)).status, 401);
+  for (const password of ['wrong 10', 'pass:wörd']) {
+    const { status, headers, body } = await enter(password);
+    assert.equal(status, 429);
+    assert.equal(headers.get('retry-after'), '10');
+    assert.match(body, /in 10 Sekunden/);
+  }
+});
+
+test('without a password, no page from elsewhere can read along', async (context) => {
+  const ask = async (password: string | undefined, host: string) => {
+    const get = await open(context, { ...(password && { password }), reports: [report()] });
+    const { port } = new URL((await get('/')).url);
+    return new Promise<number | undefined>((resolve, reject) =>
+      request({ host: '127.0.0.1', port, headers: { host } }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      })
+        .on('error', reject)
+        .end(),
+    );
+  };
+  assert.equal(await ask(undefined, 'evil.example'), 421);
+  assert.equal(await ask(undefined, 'core.lan:8080'), 200);
+  assert.equal(await ask('secret', 'logs.example.org'), 401);
 });
 
 test('the icons are there without the password, and the page names them', async (context) => {

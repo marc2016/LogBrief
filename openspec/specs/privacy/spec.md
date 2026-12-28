@@ -75,3 +75,13 @@ LogBrief SHALL leave out the numbers and new values of a query from what Claude 
 
 - **WHEN** a query with names of devices has `claude: false` and finds a new one
 - **THEN** the report has the device at the top, and Claude does not get its name
+
+### Requirement: Addresses with something attached
+
+LogBrief SHALL also replace an IPv6 address when a port or a word is attached to it without
+brackets. If it cannot tell where the address ends, it SHALL replace what is attached as well.
+
+#### Scenario: A port without brackets
+
+- **WHEN** a value is `2001:db8:1:2:3:4:5:6:443`
+- **THEN** Claude gets a placeholder, and the report has the value

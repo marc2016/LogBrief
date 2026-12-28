@@ -49,6 +49,18 @@ export interface Privacy {
   restore(text: string): string;
 }
 
+/** All IPv6 addresses that parts of a text may be, if it is divided at colons and dots. */
+function addressesWithin(run: string): string[] {
+  const starts = [0, ...[...run.matchAll(/[:.]/g)].map(({ index }) => index + 1)];
+  const ends = [...starts.slice(1).flatMap((at) => [at - 1, at]), run.length];
+  return starts.flatMap((start) =>
+    ends
+      .filter((end) => end > start + 2 && end - start <= 45)
+      .map((end) => run.slice(start, end))
+      .filter((part) => isIP(part) === 6),
+  );
+}
+
 const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
 /** @param names private values that are also replaced within texts, such as earlier answers */
@@ -102,6 +114,11 @@ export function createPrivacy(config: Config['privacy'], names: readonly string[
     ] as const) {
       if (isIP(address)) return head + hideAddress(address) + tail;
     }
+    // "2001:db8:1:2:3:4:5:6:443" or "src:2001:db8:1:2:3:4:5:6". Where the address begins and ends
+    // cannot always be told, so everything around it is replaced as well.
+    const within = addressesWithin(run).filter(isHidden);
+    if (within.length > 0)
+      return replaced(within.every((one) => isListed(internal, one)) ? 'INT' : 'EXT', run);
     // "192.0.2.1:443"
     return run.replace(/\d{1,3}(?:\.\d{1,3}){3}/g, (part) =>
       isIP(part) ? hideAddress(part) : part,
@@ -112,7 +129,11 @@ export function createPrivacy(config: Config['privacy'], names: readonly string[
     text
       // A log line that contains something like a placeholder must not be mixed up with one.
       .replace(placeholder, '$1_$2')
-      .replace(/[0-9A-Fa-f:.]{2,}/g, hideRun);
+      .replace(
+        // The end of a word such as "iface:" does not belong to the address behind it.
+        /(?<=[\p{L}_])([A-Fa-f]+)(?=:)|[0-9A-Fa-f:.]{2,}/gu,
+        (run, word?: string) => word ?? hideRun(run),
+      );
 
   /** The names first, because they may contain anything, also an address. */
   function hide(text: string): string {

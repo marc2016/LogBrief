@@ -102,6 +102,10 @@ const en = {
     make: 'Make a report now',
     making: 'A report is being made. It appears here when it is ready.',
     outdated: 'This page was out of date. Please open the start page again and retry.',
+    foreignName:
+      'Without a password, LogBrief can only be opened by its IP address or a name of the home network. Set WEB_PASSWORD to use another name.',
+    tooManyPasswords: (seconds: number) =>
+      `Too many wrong passwords. Please try again in ${seconds} seconds.`,
     reportOf: (time: string) => `Report of ${time}`,
     weekOf: (time: string) => `Weekly report of ${time}`,
     linesOfWeeks: 'Lines per day, the week before in a paler colour',
@@ -230,6 +234,8 @@ const en = {
     lookAgain: 'Please look at the marked places.',
     typeAgain: 'Please enter credentials again, they are not shown here.',
     wrong: 'This does not fit yet.',
+    again: 'The address is another one. Please enter this again, or remove it.',
+    tooShort: (least: number) => `Please use at least ${least} characters.`,
     missing: 'This is still missing.',
     set: 'Set. Leave it empty to keep it.',
     notSet: 'Not set.',
@@ -495,6 +501,10 @@ const de: Texts = {
     make: 'Jetzt Bericht erstellen',
     making: 'Ein Bericht wird erstellt. Er erscheint hier, sobald er fertig ist.',
     outdated: 'Die Seite war veraltet. Bitte öffne die Startseite neu und versuche es noch einmal.',
+    foreignName:
+      'Ohne Passwort lässt sich LogBrief nur über seine IP-Adresse oder einen Namen im Heimnetz öffnen. Für einen anderen Namen bitte WEB_PASSWORD setzen.',
+    tooManyPasswords: (seconds) =>
+      `Zu viele falsche Passwörter. Bitte in ${seconds} Sekunden noch einmal versuchen.`,
     reportOf: (time) => `Bericht vom ${time}`,
     weekOf: (time) => `Wochenbericht vom ${time}`,
     linesOfWeeks: 'Zeilen je Tag, die Woche davor blasser',
@@ -629,6 +639,8 @@ const de: Texts = {
     lookAgain: 'Bitte sieh dir die markierten Stellen an.',
     typeAgain: 'Zugangsdaten bitte noch einmal eingeben, sie werden hier nicht angezeigt.',
     wrong: 'Das passt noch nicht.',
+    again: 'Die Adresse ist eine andere. Bitte noch einmal eingeben oder entfernen.',
+    tooShort: (least: number) => `Bitte mindestens ${least} Zeichen.`,
     missing: 'Das fehlt noch.',
     set: 'Gesetzt. Leer lassen, um es zu behalten.',
     notSet: 'Nicht gesetzt.',

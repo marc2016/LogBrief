@@ -1,6 +1,7 @@
 // Puts the report together. What is new and what failed is decided here and comes first;
 // Claude's rating cannot remove it or make it look harmless.
 import type { Rating } from './claude.ts';
+import { withoutLinks } from './clean.ts';
 import type { ComparedQuery } from './compare.ts';
 import { type Config, fieldName, type Query, queryFields } from './config.ts';
 import { connectionsOf } from './connections.ts';
@@ -553,7 +554,9 @@ export function renderText(report: Report): string {
     const [first] = fields;
     const shown = (value: string) => {
       const origin = originIn(report, value);
-      return origin ? `${value} [${fullOriginText(origin, report.language)}]` : value;
+      // Programs for messages and mails would let a stranger's address be tapped.
+      const harmless = withoutLinks(value);
+      return origin ? `${harmless} [${fullOriginText(origin, report.language)}]` : harmless;
     };
     const values =
       fields.length === 1 && first![0] === title
@@ -574,7 +577,11 @@ export function renderText(report: Report): string {
   const blocks: string[] = [...notable(t.isNew.toUpperCase(), '!', report.alerts), report.headline];
   if (report.note) blocks.push(report.note);
   if (report.problems.length > 0)
-    blocks.push([`${t.problems}:`, ...report.problems.map((problem) => `- ${problem}`)].join('\n'));
+    blocks.push(
+      [`${t.problems}:`, ...report.problems.map((problem) => `- ${withoutLinks(problem)}`)].join(
+        '\n',
+      ),
+    );
   if (report.rating) {
     blocks.push(report.rating.summary);
     const findings = report.rating.findings.map((finding, i) =>

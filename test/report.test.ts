@@ -206,3 +206,15 @@ claude: { language: de }
   const summary = summaryForClaude(made, visits) as { reached_from_blocklist: unknown[] };
   assert.equal(summary.reached_from_blocklist.length, 1);
 });
+
+test('the text that is sent has no links from logs', () => {
+  const link = result(
+    'forwards',
+    ['dpt', 'dst'],
+    [['https://evil.example/login', 'www.evil.example'], 5],
+  );
+  const text = renderText(finishReport(draft([link, today[1]!]), fine as never));
+  assert.match(text, /hxxps:\/\/evil\.example\/login/);
+  assert.match(text, /www\[\.\]evil\.example/);
+  assert.doesNotMatch(text, /https?:\/\/|www\./);
+});

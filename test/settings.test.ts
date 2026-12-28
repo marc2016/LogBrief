@@ -431,11 +431,71 @@ test('neither strangers nor other web pages can change settings', async (context
   assert.deepEqual(settings.changed, []);
 });
 
+test('a short password is refused, but one that is already there still works', async (context) => {
+  const { settings, get } = await open(context, { ...defaults, WEB_PASSWORD: 'short' });
+  const short = { authorization: `Basic ${Buffer.from(':short').toString('base64')}` };
+  assert.equal((await get('/settings', short)).status, 200);
+  settings.adopt();
+  assert.equal((await get('/settings', short)).status, 200);
+  const other = await open(context);
+  const { status, body } = await other.post('/settings/access', { WEB_PASSWORD: 'elevenchars' });
+  assert.equal(status, 422);
+  assert.match(body, /Bitte mindestens 12 Zeichen/);
+  assert.deepEqual(other.settings.changed, []);
+});
+
+test('a kept credential is not sent to another address', async (context) => {
+  const env = { ...defaults, LOKI_TOKEN: 'loki-token' };
+  const { settings, post } = await open(context, env);
+  const source = { 'source.url': 'http://192.168.1.99:3100', 'source.max_series': '400' };
+  const refused = await post('/settings/source', source);
+  assert.equal(refused.status, 422);
+  assert.match(refused.body, /Die Adresse ist eine andere/);
+  assert.deepEqual(settings.changed, []);
+
+  const same = { 'source.url': 'http://loki:3100', 'source.max_series': '400' };
+  assert.equal((await post('/settings/source', same)).status, 303);
+  assert.equal((await post('/settings/source', { ...source, LOKI_TOKEN: 'new' })).status, 303);
+  assert.equal(settings.secrets.loki.token, 'new');
+  const removed = { ...source, 'source.url': 'http://loki:3100', 'remove.LOKI_TOKEN': 'on' };
+  assert.equal((await post('/settings/source', removed)).status, 303);
+  assert.equal(settings.secrets.loki.token, undefined);
+});
+
+test('nor when its way of delivery was off in between', async (context) => {
+  const { settings, post } = await open(context);
+  const mail = {
+    'delivery.email': 'true',
+    'delivery.email.host': 'mail.example',
+    'delivery.email.from': 'a@example.org',
+    'delivery.email.to': 'b@example.org',
+  };
+  const save = (fields: Record<string, string>) => post('/settings/delivery', fields);
+  const login = { SMTP_USERNAME: 'u', SMTP_PASSWORD: 'pw' };
+  assert.equal((await save({ ...mail, ...login })).status, 303);
+  assert.equal((await save({})).status, 303);
+  const elsewhere = { ...mail, 'delivery.email.host': 'evil.example' };
+  assert.equal((await save(elsewhere)).status, 422);
+  assert.equal((await save(mail)).status, 303, 'the address from before');
+  assert.equal((await post('/settings/delivery/test/email', elsewhere)).status, 422);
+
+  const hook = { ...mail, 'delivery.webhook': 'true' };
+  const first = { WEBHOOK_URL: 'http://127.0.0.1:1/a', WEBHOOK_TOKEN: 't' };
+  assert.equal((await save({ ...hook, ...first })).status, 303);
+  assert.equal((await save({ ...hook, WEBHOOK_URL: 'http://127.0.0.1:1/b' })).status, 422);
+  assert.equal(settings.secrets.webhook?.url, first.WEBHOOK_URL);
+
+  const ntfy = { ...hook, 'delivery.ntfy': 'true' };
+  assert.equal((await save({ ...ntfy, NTFY_TOPIC: 'topic' })).status, 303);
+  const other = { ...ntfy, 'delivery.ntfy.server': 'http://evil.example' };
+  assert.equal((await save(other)).status, 422);
+});
+
 test('a new password counts at once', async (context) => {
   const { get, post } = await open(context);
-  assert.equal((await post('/settings/access', { WEB_PASSWORD: 'other' })).status, 303);
+  assert.equal((await post('/settings/access', { WEB_PASSWORD: 'another-password' })).status, 303);
   assert.equal((await get('/')).status, 401);
-  const other = { authorization: `Basic ${Buffer.from(':other').toString('base64')}` };
+  const other = { authorization: `Basic ${Buffer.from(':another-password').toString('base64')}` };
   assert.equal((await get('/settings', other)).status, 200);
 });
 

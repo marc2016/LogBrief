@@ -270,8 +270,13 @@ comes at its time. Each one uses some of your Claude subscription or API credit.
 password, everybody who can open the page can also press the button.
 
 At first it can be reached only from the machine itself. For the home network, set in `.env`
-`WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password. It is not made for
-the internet.
+`WEB_BIND` to the address of the machine and `WEB_PASSWORD` to a password with at least 12
+characters. It is not made for the internet.
+
+After ten different wrong passwords from an address, LogBrief looks at only one more every ten
+seconds, and its log names the address. Behind a reverse proxy or in some Docker networks, all
+devices share one address, so somebody else's attempts can keep you out for that time. Without a password, the pages
+open only by IP address or by a name of the home network such as `core` or `core.lan`.
 
 ### Questions to Claude
 
@@ -374,7 +379,9 @@ files and applies at once.
 - With `WEB_PASSWORD` alone in `.env`, LogBrief starts and waits until the rest is entered.
 - `config.yaml` is still needed as the base. The port, the data directory and delivery to files
   can only be set there.
-- Credentials are never shown. Without HTTPS they cross your network unencrypted when you save.
+- Credentials are never shown. If you change the address of Loki, ntfy, the mail server or the
+  webhook, enter their password or token again; it is not sent to another address by itself.
+  Without HTTPS they cross your network unencrypted when you save.
 - If you forget the password, look it up:
   `docker compose exec logbrief grep WEB_PASSWORD /data/settings.json`. Whoever gets the data
   volume or a backup of it has the credentials, as with `.env`.
@@ -382,7 +389,9 @@ files and applies at once.
 ## Security
 
 - **Log lines are untrusted.** Anybody who can reach a logged service can write text into
-  your logs. LogBrief cleans it, disables links and never lets it decide what is reported.
+  your logs. LogBrief cleans it and never lets it decide what is reported. In sent reports it
+  disables links (`hxxps://…`). A bare domain stays, because it may be one of your own services,
+  and some apps make a link of it. The field `report` for a webhook has the values as they are.
 - **Claude gets only counts** and the values counted by, no log lines. For questions these are
   also counts by the hour. Claude Code runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
@@ -395,6 +404,8 @@ files and applies at once.
 - **The finished report has the real addresses.** On the public ntfy.sh everybody who knows
   the topic can read it. An own ntfy server or `NTFY_TOKEN` is better.
   Pushover, too, gets the report as readable text.
+- CI builds the image anew every week, for the updates of its base. They reach you with
+  `docker compose pull` and `docker compose up -d`.
 - The container runs without root, with a read-only file system. Loki is only read.
 
 - **Only the map has scripts**, all other pages forbid them. The map runs only files of LogBrief,
