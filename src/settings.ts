@@ -150,7 +150,7 @@ export const sections = {
         { path: 'watch.every', kind: 'duration', pattern: shortPeriod },
         { path: 'watch.silence', kind: 'duration', pattern: shortPeriod },
       ],
-      secrets: [],
+      secrets: ['WATCHDOG_URL'],
     },
     {
       fields: [
