@@ -100,6 +100,14 @@ const connections = z.strictObject({
   kind: z.enum(['reached', 'refused', 'blocked']),
 });
 
+/** Which fields of outgoing connections say what, to find conspicuous devices. */
+const outgoing = z.strictObject({
+  device: field,
+  server: field,
+  /** What tells the services of a server apart, such as protocol and port. */
+  service: z.array(field).default([]),
+});
+
 const query = z.strictObject({
   name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/, 'must be lower case letters, digits, - and _'),
   title: text.optional(),
@@ -122,6 +130,7 @@ const query = z.strictObject({
   // Whether Claude gets the numbers of this query.
   claude: z.boolean().default(true),
   connections: z.union([connections, z.literal(false)]).optional(),
+  outgoing: outgoing.optional(),
 });
 
 const matchValue = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1));
@@ -334,6 +343,15 @@ const schema = z
           problem(['queries', q, 'count', c, 'by'], `counts "${grouping}" twice`);
         groupings.add(grouping);
       });
+      if (entry.outgoing) {
+        const { device, server, service } = entry.outgoing;
+        const used = [device, server, ...service];
+        for (const name of used)
+          if (!fields.includes(name))
+            problem(['queries', q, 'outgoing'], `"${name}" is no field of this query`);
+        if (new Set(used).size < used.length)
+          problem(['queries', q, 'outgoing'], 'names a field twice');
+      }
       if (entry.connections) {
         const { from, to, kind } = entry.connections;
         for (const [key, name] of Object.entries({ from, to }))
@@ -372,6 +390,7 @@ export type Query = z.output<typeof query> & {
 export type Config = Omit<Checked, 'queries'> & { queries: Query[] };
 export type Count = Query['count'][number];
 export type Connections = z.output<typeof connections>;
+export type Outgoing = z.output<typeof outgoing>;
 
 /** How a field of a query is called in the report. */
 export const fieldName = (config: Config, query: Query | undefined, field: string): string =>

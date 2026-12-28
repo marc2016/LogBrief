@@ -229,16 +229,21 @@ export function createHandler(options: WebOptions): RequestListener {
   }
 
   /** Whether an entry of a report is known by now, and the link to mark it. */
-  function markOf(queryName: string | undefined, entry: ReportEntry, from: string) {
+  function markOf(
+    queryName: string | undefined,
+    entry: ReportEntry & Pick<Notable, 'added'>,
+    from: string,
+  ) {
     const query = config.queries.find(({ name }) => name === queryName);
-    const values = query && fieldsOf(config, query, entry.fields);
+    const inLines = entry.fields.filter(([name]) => !entry.added?.includes(name));
+    const values = query && fieldsOf(config, query, inLines);
     return query && values ? knownPages.mark({ query, values, from }) : undefined;
   }
 
   /** @param from the place of the table, to come back to after marking something in it */
   function countTable(
     findOrigin: FindOrigin,
-    entries: (ReportEntry & { query?: string | undefined })[],
+    entries: (ReportEntry & Pick<Notable, 'query' | 'added'>)[],
     from: string,
   ): Html {
     const names = namesOf(entries);

@@ -65,6 +65,8 @@ export interface Notable extends ReportEntry {
   query?: string | undefined;
   /** Set if it is not new, but came this often within so many seconds. */
   within?: number | undefined;
+  /** The names of fields that LogBrief added itself, and that Claude does not get. */
+  added?: string[] | undefined;
 }
 
 /** Since when logs are missing, in seconds since 1970. */
@@ -310,9 +312,11 @@ export function summaryForClaude(draft: Draft, config: Config): unknown {
         })),
       })),
     };
+  const notable = ({ added = [], ...one }: Notable) =>
+    entry({ ...one, fields: one.fields.filter(([name]) => !added.includes(name)) });
   return {
     period_hours: Math.round((draft.window.end - draft.window.start) / 360) / 10,
-    alerts: draft.alerts.slice(0, 50).map((one) => ({ what: one.title, ...entry(one) })),
+    alerts: draft.alerts.slice(0, 50).map((one) => ({ what: one.title, ...notable(one) })),
     reached_from_blocklist: (draft.gotThrough ?? [])
       .slice(0, 50)
       .map((one) => ({ query: one.title, ...entry(one) })),

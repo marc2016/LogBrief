@@ -10,14 +10,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
-import type { Loki, LokiGroups, LokiSeries } from '../src/loki.ts';
+import type { Loki, LokiGroups, LokiLines, LokiSeries } from '../src/loki.ts';
 
 export const temporary = () => mkdtempSync(join(tmpdir(), 'logbrief-test-'));
 
-export type FakeLoki = Loki & LokiSeries & LokiGroups;
+export type FakeLoki = Loki & LokiSeries & LokiGroups & LokiLines;
 
 /** For tests in which the counts over the period do not matter. */
-export const noSeries: LokiSeries & LokiGroups = {
+export const noSeries: LokiSeries & LokiGroups & LokiLines = {
+  lines: async () => [],
   series: async () => [],
   groups: async () => [],
 };

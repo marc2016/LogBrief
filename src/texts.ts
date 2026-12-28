@@ -66,6 +66,15 @@ const en = {
   backHeadline: 'Logs arrive again',
   back: (time: string) => `They had been missing since about ${time}.`,
   ownAddress: 'own address',
+  devices: {
+    newCountry: 'Device in contact with a new country',
+    interval: 'Device calls a server at a fixed interval',
+    country: 'Country',
+    every: 'Interval',
+    seconds: (count: string) => `every ${count} seconds`,
+    minutes: (count: string) => `every ${count} minutes`,
+    hours: (count: string) => `every ${count} hours`,
+  },
   ratedLater: 'The next daily report has the rating.',
   cut: '… shortened, the full report is saved.',
   week: {
@@ -459,6 +468,15 @@ const de: Texts = {
   backHeadline: 'Es kommen wieder Logs an',
   back: (time) => `Sie haben seit etwa ${time} gefehlt.`,
   ownAddress: 'eigene Adresse',
+  devices: {
+    newCountry: 'Gerät mit Kontakt in ein neues Land',
+    interval: 'Gerät meldet sich im festen Takt bei einem Server',
+    country: 'Land',
+    every: 'Takt',
+    seconds: (count) => `alle ${count} Sekunden`,
+    minutes: (count) => `alle ${count} Minuten`,
+    hours: (count) => `alle ${count} Stunden`,
+  },
   ratedLater: 'Die Bewertung kommt mit dem nächsten Tagesbericht.',
   cut: '… gekürzt, der ganze Bericht ist gespeichert.',
   week: {
