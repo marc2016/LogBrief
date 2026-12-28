@@ -117,6 +117,14 @@ own:
   detect: true
   # addresses: [2001:db8:1::/56] # further ones, such as your IPv6 network
 
+# Warns in the daily report before certificates of your web services expire. LogBrief finds the
+# services in the logs of the reverse proxy.
+certificates:
+  enabled: true
+  days: 14
+  # connect: 192.168.1.5     # the proxy, if your domains cannot be reached from the home network
+  # domains: [mail.example.org, '192.168.1.5:8006'] # further ones
+
 claude:
   model: sonnet
   language: de # de or en, for the whole report

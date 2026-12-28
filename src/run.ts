@@ -1,9 +1,11 @@
 // One run from Loki to the delivered report.
 import { updateBlocklist } from './blocklist.ts';
+import { checkCertificates, domainsIn } from './certificates.ts';
 import { claudeCode } from './claude-code.ts';
 import { ClaudeError, type Rating, rate } from './claude.ts';
 import { compare, emptyState, loadState, nextWindow, remember, saveState } from './compare.ts';
 import type { Config, Secrets } from './config.ts';
+import { correctionsForClaude } from './corrections.ts';
 import { type Delivered, deliver } from './delivery.ts';
 import { knownFilter } from './known.ts';
 import type { Loki, LokiSeries } from './loki.ts';
@@ -121,12 +123,15 @@ export async function rateAndFinish(
   let rating: Rating | { failed: string } | undefined;
   if (config.claude.enabled && secrets.claude) {
     try {
-      rating = await rate(summaryForClaude(visibleForClaude(draft, config), config), {
+      const { corrections, names } = correctionsForClaude(draft, config);
+      const claude = {
         config: config.claude,
         secret: secrets.claude,
-        privacy: createPrivacy(config.privacy),
+        privacy: createPrivacy(config.privacy, names),
         command: options.claudeCommand ?? (await claudeCode(config.storage.directory, log)),
-      });
+      };
+      const summary = summaryForClaude(visibleForClaude(draft, config), config);
+      rating = await rate(summary, claude, corrections);
     } catch (error) {
       if (!(error instanceof ClaudeError)) throw error;
       log(`Claude: ${error.message}`);
@@ -143,6 +148,12 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const problems: string[] = [];
   const window = { start: now - period, end: now };
 
+  /** Certificates expire no matter whether there are logs. */
+  const fail = async (kind: 'empty' | 'failed', reasons: string[]) => {
+    const report = failureReport(config, now, window, kind, reasons);
+    return finish(options, { ...report, certificates: await checkCertificates(options, []) });
+  };
+
   let state = emptyState();
   try {
     state = loadState(statePath(config.storage.directory)) ?? state;
@@ -157,16 +168,15 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
       lines = await countLines(loki, config.source.heartbeat, window);
     } catch (error) {
       log(messageOf(error));
-      return finish(options, failureReport(config, now, window, 'failed', [messageOf(error)]));
+      return fail('failed', [messageOf(error)]);
     }
-    if (lines === 0) return finish(options, failureReport(config, now, window, 'empty', []));
+    if (lines === 0) return fail('empty', []);
   }
 
   const outage = config.watch.silence !== undefined && loadOutage(config.storage.directory);
   if (outage) problems.push(outageText(config, outage));
 
-  if (config.queries.length === 0)
-    return finish(options, failureReport(config, now, window, 'failed', [t.noQueries]));
+  if (config.queries.length === 0) return fail('failed', [t.noQueries]);
 
   const results: QueryResult[] = [];
   const failures: QueryFailure[] = [];
@@ -190,11 +200,10 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   }
   if (results.length === 0) {
     const reasons = [...new Set(failures.map(({ reason }) => reason))];
-    return finish(options, failureReport(config, now, window, 'failed', reasons));
+    return fail('failed', reasons);
   }
   if (failures.length === 0 && results.every(({ total, known }) => total + known === 0))
-    if (!config.source.heartbeat)
-      return finish(options, failureReport(config, now, window, 'empty', []));
+    if (!config.source.heartbeat) return fail('empty', []);
 
   const days = config.compare.remember_days;
   const compared = results.map((result) => compare(result, state.queries[result.name], days));
@@ -202,6 +211,7 @@ export async function runOnce(options: RunOptions): Promise<RunResult> {
   const findOrigin = await readyOrigins(options, start);
   const draft = draftReport(config, now, { start, end: now }, compared, failures, findOrigin);
   draft.problems.unshift(...problems);
+  draft.certificates = await checkCertificates(options, domainsIn(config, results));
   const done = await rateAndFinish(options, draft, findOrigin);
   // What nobody has been told yet must count as new again in the next run.
   if (done.arrived) saveState(statePath(config.storage.directory), remember(state, results, days));

@@ -142,25 +142,26 @@ report at once.
 
 [`config.example.yaml`](config.example.yaml) explains every setting. In short:
 
-| Section       | What it sets                                                                          |
-| ------------- | ------------------------------------------------------------------------------------- |
-| `source`      | Address of Loki, and lines that must always exist (`heartbeat`)                       |
-| `templates`   | Which of the queries that LogBrief brings along are used (`detect`, `off`)            |
-| `queries`     | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count       |
-| `field_names` | What the fields are called in the report                                              |
-| `schedule`    | Time, period and time zone, and the day of the weekly report (`weekly`)               |
-| `watch`       | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)         |
-| `compare`     | For how many days something counts as seen                                            |
-| `known`       | Devices and addresses that are not reported                                           |
-| `services`    | The service behind a domain, where it is not recognised                               |
-| `privacy`     | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list  |
-| `origin`      | Country and provider next to public addresses (`enabled`), also for Claude (`claude`) |
-| `blocklist`   | Marking addresses that are known for attacks (`enabled`)                              |
-| `own`         | Finding and marking your own public address (`detect`), further ones (`addresses`)    |
-| `claude`      | Model, language of the report (`de`, `en`), hints about your network, question limit  |
-| `delivery`    | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                       |
-| `web`         | The web interface                                                                     |
-| `storage`     | Where reports are kept and for how long                                               |
+| Section        | What it sets                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| `source`       | Address of Loki, and lines that must always exist (`heartbeat`)                                      |
+| `templates`    | Which of the queries that LogBrief brings along are used (`detect`, `off`)                           |
+| `queries`      | Your own LogQL queries, the fields in them (`regex` or `logfmt`), what to count                      |
+| `field_names`  | What the fields are called in the report                                                             |
+| `schedule`     | Time, period and time zone, and the day of the weekly report (`weekly`)                              |
+| `watch`        | Checks during the day: how often, alerts (`alerts`), missing logs (`silence`)                        |
+| `compare`      | For how many days something counts as seen                                                           |
+| `known`        | Devices and addresses that are not reported                                                          |
+| `services`     | The service behind a domain, where it is not recognised                                              |
+| `privacy`      | Which IP addresses Claude does not see: `all`, `public`, `private`, `none` or a list                 |
+| `origin`       | Country and provider next to public addresses (`enabled`), also for Claude (`claude`)                |
+| `blocklist`    | Marking addresses that are known for attacks (`enabled`)                                             |
+| `own`          | Finding and marking your own public address (`detect`), further ones (`addresses`)                   |
+| `certificates` | Warning before certificates expire (`days`), which ones (`detect`, `domains`), the proxy (`connect`) |
+| `claude`       | Model, language of the report (`de`, `en`), hints about your network, question limit                 |
+| `delivery`     | `pushover`, `ntfy`, `email`, `webhook` and `file`, all optional                                      |
+| `web`          | The web interface                                                                                    |
+| `storage`      | Where reports are kept and for how long                                                              |
 
 `new: alert` on a count is what puts new values at the very top and sends them
 within minutes (`watch.alerts: false` turns that off). It works from the second day on, after a
@@ -251,6 +252,27 @@ its time. The addresses are kept in `/data/own-addresses.json`.
   `own.addresses`, for example `2001:db8:1::/56`.
 - `own.detect: false` turns the question off. Addresses under `own.addresses` are still marked.
 
+### Certificates
+
+Each daily report names the certificates of your web services that expire within 14 days
+(`certificates.days`) or have expired. They are usually renewed 30 days before, so a warning means
+that this failed. Nothing has to be set for services behind the
+[Nginx Proxy Manager](examples/nginx-proxy-manager/): LogBrief takes the domains from its logs, and
+with a query of your own from the field that `connections` names as `to`. The page "Certificates" of
+the settings lists what was checked and until when it is valid.
+
+- LogBrief only makes a TLS handshake on port 443, once per report, and sends no request.
+- Visitors can put any name into the logs. For names from there, LogBrief therefore connects only to
+  your [own public address](#your-own-address) and to internal ones. What has no certificate there is
+  not reported, only shown on that page.
+- If your router does not let devices at home reach the public address, enter that of the proxy under
+  `certificates.connect`. LogBrief must be able to reach it on port 443.
+- Add other services under `certificates.domains`, with a port if it is not 443. If one of them cannot
+  be checked, the report says so.
+- Certificates with a short lifetime are reported once less than a third of it is left.
+- Claude does not get these warnings.
+- `certificates.enabled: false` turns it off.
+
 ## Web interface
 
 With `web` in the configuration there is a small web interface on port 8080: the last report
@@ -289,6 +311,20 @@ Each question uses some of your Claude subscription or API credit. LogBrief take
 hours; `claude.questions_per_day` changes that, and 0 turns questions off. Without a password,
 everybody who can open the page can also ask. Queries and values that Claude does not get for the
 report (`claude: false`, `without_claude`, `private`) are kept from it here as well.
+
+### Wrong ratings
+
+Claude can be wrong. With a password, there is a link below the rating of a report and below each
+finding to say so: too serious, too harmless or not true, and in a sentence what is right instead.
+
+- The page of all reports then shows in how many of them you marked something, and leads to the list
+  of your corrections. What you do not mark counts as right, so the real share may be higher.
+- With each rating, Claude gets your newest 30 corrections and is told not to repeat the mistake. A
+  correction only advises Claude: what is new is still reported, and nothing is left out of the
+  counts. For that, mark the device as known.
+- Claude gets what it wrote then and your note. IP addresses and values of `private` fields are
+  replaced in both, as in the summary. Other names in your note are not.
+- Corrections are kept in `/data/corrections.json`, also after their report is removed.
 
 ### Addresses
 
@@ -385,7 +421,7 @@ files and applies at once.
 - **Log lines are untrusted.** Anybody who can reach a logged service can write text into
   your logs. LogBrief cleans it, disables links and never lets it decide what is reported.
 - **Claude gets only counts** and the values counted by, no log lines. For questions these are
-  also counts by the hour. Claude Code runs without tools, files and settings and without your other secrets. It has to reach the
+  also counts by the hour, and for ratings your corrections of earlier ones. Claude Code runs without tools, files and settings and without your other secrets. It has to reach the
   internet, so the container is not cut off from the home network; but without tools Claude
   cannot open connections. If you want to enforce it, allow the container only Loki, your
   delivery, `api.anthropic.com`, to get Claude Code `registry.npmjs.org`, for your

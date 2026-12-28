@@ -153,6 +153,18 @@ export const sections = {
   ],
   known: [{ fields: [{ path: 'known', kind: 'yaml' }], secrets: [] }],
   services: [{ fields: [{ path: 'services', kind: 'services' }], secrets: [] }],
+  certificates: [
+    {
+      fields: [
+        { path: 'certificates.enabled', kind: 'switch' },
+        { path: 'certificates.days', kind: 'number', range: [1, 90] },
+        { path: 'certificates.detect', kind: 'switch' },
+        { path: 'certificates.connect', kind: 'text' },
+        { path: 'certificates.domains', kind: 'list' },
+      ],
+      secrets: [],
+    },
+  ],
   privacy: [
     {
       fields: [

@@ -224,10 +224,13 @@ const domain = /^(?:[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?\.)+[a-z][a-z0-9-]*[a-z0-9
 
 const normal = (value: string) => value.trim().toLowerCase().replace(/\.$/, '');
 
+/** Whether a text is a domain such as cloud.example.org, in lower case and without a port. */
+export const isDomain = (value: string): boolean => value.length <= 253 && domain.test(value);
+
 /** The labels of a domain before the part that somebody has registered. */
 function ownLabels(value: string): string[] {
   const host = normal(value).replace(/:\d+$/, '');
-  if (host.length > 253 || !domain.test(host)) return [];
+  if (!isDomain(host)) return [];
   const labels = host.split('.');
   // At home, nextcloud.lan and nextcloud.fritz.box are names of devices.
   const atHome = /\.(lan|local|home|internal|intranet|localdomain|test)$/.test(host);

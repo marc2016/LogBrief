@@ -90,6 +90,19 @@ const en = {
     more: (title: string) => `Became more: ${title}`,
   },
   listed: 'on a blocklist',
+  certificates: {
+    title: 'Certificates',
+    expires: (date: string, days: number) =>
+      `expires on ${date}, ${days === 0 ? 'within a day' : days === 1 ? 'in 1 day' : `in ${days} days`}`,
+    expired: (date: string) => `expired on ${date}`,
+    unreadable: (reason: string) => `could not be checked: ${reason}`,
+    otherNames: 'the certificate is for other names',
+    notOwn: 'it does not lead to one of your own addresses',
+    expiringHeadline: (count: number) =>
+      count === 1 ? 'A certificate expires soon' : `${count} certificates expire soon`,
+    expiredHeadline: 'A certificate has expired',
+    unreadableHeadline: 'A certificate could not be checked',
+  },
   gotThrough: 'Got through from a blocklist',
   gotThroughNote:
     'Often these are only scanners that look at a start page. Look closer at services that nobody else uses from outside.',
@@ -175,6 +188,41 @@ const en = {
     gone: 'There is nothing here that can be marked.',
     remove: 'Remove',
     changed: 'The list has changed in the meantime. This is how it is now.',
+  },
+  corrections: {
+    name: 'Ratings by Claude',
+    title: 'Rating is wrong',
+    short: 'Is wrong',
+    change: 'Change',
+    description:
+      'Your correction counts in the statistics, and Claude gets it with the next ratings.',
+    said: 'Claude said',
+    what: 'What is wrong?',
+    choices: {
+      strict: 'Too serious: this is harmless',
+      harmless: 'Too harmless: this is more serious, or something was missed',
+      wrong: 'Not true',
+    },
+    verdicts: { strict: 'too serious', harmless: 'too harmless', wrong: 'not true' },
+    note: 'What is right? (optional)',
+    noteExample: 'This is the backup of my NAS, every night at three.',
+    noteHint:
+      'Claude reads this text. LogBrief replaces IP addresses and private values in it as set ' +
+      'under privacy, but not other names.',
+    save: 'Save',
+    remove: 'Is right after all',
+    chooseOne: 'Choose what is wrong.',
+    gone: 'This rating does not exist any more.',
+    of: (wrong: string, all: string) => `${wrong} of ${all}`,
+    share: (percent: number) => `${percent}%`,
+    reports: 'reports in which you marked something as wrong',
+    countNote:
+      'Counts all kept reports with a rating. What you do not mark counts as right, so the real ' +
+      'share may be higher.',
+    none: 'You have not marked anything yet. Below each rating in a report there is a link for that.',
+    needsPassword: 'To mark ratings, LogBrief needs a password (WEB_PASSWORD).',
+    yours: 'Your corrections',
+    sent: 'Claude gets the newest 30 with each rating. They stay when their report is removed.',
   },
   map: {
     name: 'Map',
@@ -296,6 +344,11 @@ const en = {
       nothing: 'Saved. No further logs were found',
       failed: 'Saved, but Loki could not be asked',
     },
+    checked: {
+      title: 'Last check',
+      nothing: 'Nothing has been checked yet. That happens with each daily report.',
+      until: (date: string) => `valid until ${date}`,
+    },
     sections: {
       delivery: ['Delivery', 'Where the reports are sent. Without any way, they are only here.'],
       claude: ['Claude', 'The rating, its language and the access.'],
@@ -303,6 +356,7 @@ const en = {
       watch: ['Monitoring', 'Checks between the daily reports.'],
       known: ['Known devices', 'Devices and addresses that are not reported.'],
       services: ['Services', 'Which service is behind a domain, shown with its name and logo.'],
+      certificates: ['Certificates', 'A warning before those of your web services expire.'],
       privacy: ['Addresses', 'What Claude gets to see of them, and what is shown next to them.'],
       queries: ['Queries', 'What is counted in the logs.'],
       source: ['Loki', 'Where the logs come from.'],
@@ -352,6 +406,17 @@ const en = {
         'Leave a service empty and LogBrief recognises it by its domain. Any name is possible, ' +
           'a known one also brings its logo. A - shows no service. ' +
           'LogBrief downloads an own logo once and renews it when you save.',
+      ],
+      'certificates.enabled': ['Warn before certificates expire'],
+      'certificates.days': ['Days before', 'Certificates are usually renewed 30 days before'],
+      'certificates.detect': ['Check the services in the logs of the reverse proxy'],
+      'certificates.connect': [
+        'Address of the reverse proxy',
+        'Such as 192.168.1.5 or 192.168.1.5:8443. Only needed if your domains cannot be reached from the home network',
+      ],
+      'certificates.domains': [
+        'More services',
+        'One in each line, such as cloud.example.org or 192.168.1.5:8006',
       ],
       'privacy.replace': ['Hide from Claude'],
       'privacy.keep': ['Never hide', 'One address or network in each line'],
@@ -496,6 +561,19 @@ const de: Texts = {
     more: (title) => `Mehr geworden: ${title}`,
   },
   listed: 'auf Angreiferliste',
+  certificates: {
+    title: 'Zertifikate',
+    expires: (date, days) =>
+      `läuft am ${date} ab, ${days === 0 ? 'in weniger als einem Tag' : days === 1 ? 'in 1 Tag' : `in ${days} Tagen`}`,
+    expired: (date) => `ist am ${date} abgelaufen`,
+    unreadable: (reason) => `konnte nicht geprüft werden: ${reason}`,
+    otherNames: 'das Zertifikat gilt für andere Namen',
+    notOwn: 'die Domain führt zu keiner deiner eigenen Adressen',
+    expiringHeadline: (count) =>
+      count === 1 ? 'Ein Zertifikat läuft bald ab' : `${count} Zertifikate laufen bald ab`,
+    expiredHeadline: 'Ein Zertifikat ist abgelaufen',
+    unreadableHeadline: 'Ein Zertifikat konnte nicht geprüft werden',
+  },
   gotThrough: 'Durchgekommen trotz Angreiferliste',
   gotThroughNote:
     'Oft sind das nur Scanner, die sich eine Startseite ansehen. Genauer hinsehen lohnt sich bei Diensten, die sonst niemand von außen nutzt.',
@@ -586,6 +664,41 @@ const de: Texts = {
     gone: 'Hier ist nichts, das sich markieren lässt.',
     remove: 'Entfernen',
     changed: 'Die Liste hat sich inzwischen geändert. So sieht sie jetzt aus.',
+  },
+  corrections: {
+    name: 'Claudes Einschätzungen',
+    title: 'Einschätzung stimmt nicht',
+    short: 'Stimmt nicht',
+    change: 'Ändern',
+    description:
+      'Deine Korrektur zählt in der Statistik, und Claude bekommt sie bei den nächsten Einschätzungen mit.',
+    said: 'Claude schrieb',
+    what: 'Was stimmt nicht?',
+    choices: {
+      strict: 'Zu streng: Das ist harmlos',
+      harmless: 'Zu harmlos: Das ist ernster, oder es fehlt etwas',
+      wrong: 'Inhaltlich falsch',
+    },
+    verdicts: { strict: 'zu streng', harmless: 'zu harmlos', wrong: 'inhaltlich falsch' },
+    note: 'Was stimmt stattdessen? (freiwillig)',
+    noteExample: 'Das ist die Sicherung meines NAS, jede Nacht um drei.',
+    noteHint:
+      'Claude liest diesen Text. IP-Adressen und private Werte ersetzt LogBrief darin so, wie es ' +
+      'unter Datenschutz eingestellt ist, andere Namen aber nicht.',
+    save: 'Speichern',
+    remove: 'Stimmt doch',
+    chooseOne: 'Wähle aus, was nicht stimmt.',
+    gone: 'Diese Einschätzung gibt es nicht mehr.',
+    of: (wrong, all) => `${wrong} von ${all}`,
+    share: (percent) => `${percent} %`,
+    reports: 'Berichte, in denen du etwas beanstandet hast',
+    countNote:
+      'Gezählt werden alle aufbewahrten Berichte mit Einschätzung. Was du nicht markierst, gilt als ' +
+      'richtig. Der wahre Anteil kann also höher sein.',
+    none: 'Du hast noch nichts markiert. Unter jeder Einschätzung im Bericht gibt es dafür einen Link.',
+    needsPassword: 'Zum Markieren braucht LogBrief ein Passwort (WEB_PASSWORD).',
+    yours: 'Deine Korrekturen',
+    sent: 'Claude bekommt bei jeder Einschätzung die neuesten 30 mit. Sie bleiben, auch wenn der Bericht gelöscht ist.',
   },
   map: {
     name: 'Karte',
@@ -706,6 +819,11 @@ const de: Texts = {
       nothing: 'Gespeichert. Es wurden keine weiteren Logs gefunden',
       failed: 'Gespeichert, aber Loki war nicht erreichbar',
     },
+    checked: {
+      title: 'Letzte Prüfung',
+      nothing: 'Noch wurde nichts geprüft. Das geschieht mit jedem täglichen Bericht.',
+      until: (date) => `gültig bis ${date}`,
+    },
     sections: {
       delivery: ['Versand', 'Wohin die Berichte gehen. Ohne Versandweg stehen sie nur hier.'],
       claude: ['Claude', 'Die Bewertung, ihre Sprache und der Zugang.'],
@@ -713,6 +831,7 @@ const de: Texts = {
       watch: ['Überwachung', 'Prüfungen zwischen den täglichen Berichten.'],
       known: ['Bekannte Geräte', 'Geräte und Adressen, die nicht gemeldet werden.'],
       services: ['Dienste', 'Welcher Dienst hinter einer Domain steckt, mit Name und Logo.'],
+      certificates: ['Zertifikate', 'Eine Warnung, bevor die deiner Webdienste ablaufen.'],
       privacy: ['Adressen', 'Was Claude davon zu sehen bekommt und was daneben steht.'],
       queries: ['Abfragen', 'Was in den Logs gezählt wird.'],
       source: ['Loki', 'Woher die Logs kommen.'],
@@ -758,6 +877,17 @@ const de: Texts = {
         'Bleibt ein Dienst leer, erkennt LogBrief ihn an der Domain. Jeder Name ist möglich, ein ' +
           'bekannter bringt sein Logo mit. Ein - zeigt keinen Dienst. ' +
           'Ein eigenes Logo lädt LogBrief einmal herunter und erneuert es beim Speichern.',
+      ],
+      'certificates.enabled': ['Vor ablaufenden Zertifikaten warnen'],
+      'certificates.days': ['Tage vorher', 'Erneuert werden Zertifikate meist 30 Tage vorher'],
+      'certificates.detect': ['Dienste aus den Logs des Reverse Proxys prüfen'],
+      'certificates.connect': [
+        'Adresse des Reverse Proxys',
+        'Zum Beispiel 192.168.1.5 oder 192.168.1.5:8443. Nur nötig, wenn deine Domains aus dem Heimnetz nicht erreichbar sind',
+      ],
+      'certificates.domains': [
+        'Weitere Dienste',
+        'Einer je Zeile, zum Beispiel cloud.example.org oder 192.168.1.5:8006',
       ],
       'privacy.replace': ['Vor Claude verbergen'],
       'privacy.keep': ['Nie verbergen', 'Eine Adresse oder ein Netz je Zeile'],
